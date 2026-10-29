@@ -2284,9 +2284,7 @@
     eslint-plugin-react-hooks "^6.1.0"
 
 "@scm-manager/integration-test-runner@^3.3.0":
-  version "3.3.0"
-  resolved "https://registry.yarnpkg.com/@scm-manager/integration-test-runner/-/integration-test-runner-3.3.0.tgz#0489a59f308092cfe7398c3263b8cc6cdab58e38"
-  integrity sha512-uXgCiKvLkO6IZ4sVhlT0EyrE9fzYnW6VgOVRSLMi20KA9cxb1Rq88RJZC7yV+I4B/Q/rzvLXX1t4PqE6Gs0Oqw==
+  version "3.5.0"
   dependencies:
     "@ffmpeg-installer/ffmpeg" "^1.0.20"
     "@octokit/rest" "^18.0.9"
