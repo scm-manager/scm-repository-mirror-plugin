@@ -18,8 +18,9 @@ package com.cloudogu.scm.mirror;
 
 import com.google.common.annotations.VisibleForTesting;
 import io.micrometer.core.instrument.MeterRegistry;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
+import lombok.extern.slf4j.Slf4j;
 import sonia.scm.event.ScmEventBus;
 import sonia.scm.metrics.Metrics;
 import sonia.scm.notifications.Notification;
@@ -29,8 +30,6 @@ import sonia.scm.repository.Repository;
 import sonia.scm.repository.api.MirrorCommandBuilder;
 import sonia.scm.repository.api.MirrorCommandResult;
 
-import jakarta.inject.Inject;
-import jakarta.inject.Singleton;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ConcurrentHashMap;
@@ -47,12 +46,12 @@ import static com.cloudogu.scm.mirror.MirrorStatus.Result.FAILED_UPDATES;
 import static com.cloudogu.scm.mirror.MirrorStatus.Result.SUCCESS;
 import static java.util.Collections.singletonList;
 
+@Slf4j
 @Singleton
 @SuppressWarnings("UnstableApiUsage")
 class MirrorWorker {
 
-  private static final Logger LOG = LoggerFactory.getLogger(MirrorWorker.class);
-
+  private final MirrorMetrics metrics;
   private final ScheduledExecutorService scheduler;
   private final ExecutorService syncExecutor;
   private final MirrorStatusStore statusStore;
@@ -82,6 +81,7 @@ class MirrorWorker {
                ScmEventBus eventBus,
                MirrorCommandCaller mirrorCommandCaller,
                TaskDecoratorFactory taskDecoratorFactory) {
+    this.metrics = new MirrorMetrics(registry);
     this.scheduler = scheduler;
     this.syncExecutor = syncExecutor;
     this.statusStore = statusStore;
@@ -92,15 +92,46 @@ class MirrorWorker {
     Metrics.executor(registry, syncExecutor, "mirror", "cached");
   }
 
+  void configured(Repository repository, MirrorConfiguration configuration) {
+    synchronized (metrics) {
+      metrics.configure(repository, configuration, statusStore.getStatus(repository));
+    }
+  }
+
+  void renamed(Repository repository) {
+    metrics.rename(repository);
+  }
+
+  void removed(Repository repository, boolean clearStatus) {
+    synchronized (metrics) {
+      metrics.remove(repository);
+      if (clearStatus) {
+        statusStore.remove(repository);
+      }
+    }
+  }
+
   void startInitialSync(Repository repository, MirrorConfiguration configuration) {
-    taskDecoratorFactory.decorate(() -> statusStore.setStatus(repository, MirrorStatus.initialStatus())).run();
-    LOG.info("enqueuing initial sync for mirror {} from url {}", repository, configuration.getUrl());
-    startAsynchronously(repository, configuration, MirrorCommandBuilder::initialCall);
+    MirrorMetrics.State state = metrics.state(repository);
+    taskDecoratorFactory.decorate(() -> {
+      synchronized (metrics) {
+        // don't publish state for stale mirror run
+        if (metrics.state(repository) == state) {
+          MirrorStatus initial = MirrorStatus.initialStatus();
+          statusStore.setStatus(repository, initial);
+          if (state != null) {
+            state.saved(initial);
+          }
+        }
+      }
+    }).run();
+    log.debug("enqueuing initial sync for mirror {} from url {}", repository, configuration.getUrl());
+    startAsynchronously(repository, configuration, state, "initial", MirrorCommandBuilder::initialCall);
   }
 
   void startUpdate(Repository repository, MirrorConfiguration configuration, boolean reloadLfs) {
-    LOG.info("enqueuing update for mirror {} from url {}", repository, configuration.getUrl());
-    startAsynchronously(repository, configuration, mirrorCommandBuilder -> {
+    log.debug("enqueuing update for mirror {} from url {}", repository, configuration.getUrl());
+    startAsynchronously(repository, configuration, metrics.state(repository), "manual", mirrorCommandBuilder -> {
       if (reloadLfs) {
         mirrorCommandBuilder.setIgnoreLfs(false);
       }
@@ -119,65 +150,85 @@ class MirrorWorker {
 
 
   CancelableSchedule scheduleUpdate(Repository repository, MirrorConfiguration configuration, int delay) {
-    LOG.info("scheduling update for mirror {} from url {} in {} minutes every {} minutes", repository, configuration.getUrl(), delay, configuration.getSynchronizationPeriod());
+    log.debug("scheduling update for mirror {} from url {} in {} minutes every {} minutes", repository, configuration.getUrl(), delay, configuration.getSynchronizationPeriod());
+    MirrorMetrics.State state = metrics.state(repository);
     ScheduledFuture<?> scheduledFuture =
       scheduler.scheduleAtFixedRate(
-        () -> syncExecutor.submit(() -> {
-          try {
-            taskDecoratorFactory.decorate(() -> startSynchronously(repository, configuration, MirrorCommandBuilder::update)).run();
-          } catch (Exception e) {
-            LOG.error("got exception running scheduled mirror call", e);
-          }
-        }),
+        () -> startAsynchronously(repository, configuration, state, "scheduled", MirrorCommandBuilder::update),
         delay,
         configuration.getSynchronizationPeriod(),
         TimeUnit.MINUTES);
     return () -> {
-      LOG.info("cancelling schedule for repository {}", repository);
+      log.debug("cancelling schedule for repository {}", repository);
       scheduledFuture.cancel(false);
     };
   }
 
-  private void startAsynchronously(Repository repository, MirrorConfiguration configuration, Function<MirrorCommandBuilder, MirrorCommandResult> callback) {
-    syncExecutor.submit(
-      () -> {
-        try {
-          taskDecoratorFactory.decorate(() -> startSynchronously(repository, configuration, callback)).run();
-        } catch (Exception e) {
-          LOG.error("got exception running asynchronous mirror call", e);
-        }
-      }
-    );
-  }
-
-  private void startSynchronously(Repository repository, MirrorConfiguration configuration, Function<MirrorCommandBuilder, MirrorCommandResult> callback) {
-    LOG.debug("running sync for mirror {}", repository);
-    MirrorProgressTracker progressTracker = new MirrorProgressTracker(repository);
-    if (runningSynchronizations.putIfAbsent(repository.getId(), progressTracker) == null) {
-      Instant startTime = Instant.now();
-      try {
-        MirrorCommandCaller.CallResult<MirrorCommandResult> callResult = mirrorCommandCaller.call(repository, configuration, progressTracker, callback);
-        MirrorCommandResult commandResult = callResult.getResultFromCallback();
-        ConfigurableFilter appliedFilter = callResult.getAppliedFilter();
-        LOG.debug("got result {} for sync of {}", commandResult.getResult(), repository);
-        handleResult(repository, configuration, startTime, commandResult, appliedFilter);
-      } catch (Exception e) {
-        LOG.error("got exception while syncing {}", repository, e);
-        MirrorCommandResult errorResult = new MirrorCommandResult(MirrorCommandResult.ResultType.FAILED, singletonList(e.getMessage()), Duration.ZERO);
-        handleResult(repository, configuration, startTime, errorResult, null);
-      } finally {
-        runningSynchronizations.remove(repository.getId(), progressTracker);
-      }
-    } else {
-      LOG.info("skipping sync for mirror {}; other sync still running", repository);
+  private void startAsynchronously(Repository repository, MirrorConfiguration configuration, MirrorMetrics.State state,
+                                   String trigger, Function<MirrorCommandBuilder, MirrorCommandResult> callback) {
+    metrics.pending(repository, 1);
+    try {
+      syncExecutor.submit(() -> {
+        metrics.pending(repository, -1);
+        taskDecoratorFactory.decorate(() -> startSynchronously(repository, configuration, state, trigger, callback)).run();
+      });
+    } catch (java.util.concurrent.RejectedExecutionException e) {
+      metrics.pending(repository, -1);
+      throw e;
     }
   }
 
-  private void handleResult(Repository repository, MirrorConfiguration configuration, Instant startTime, MirrorCommandResult result, ConfigurableFilter appliedFilter) {
-    MirrorStatus status = MirrorStatus.create(getFor(result.getResult(), appliedFilter), startTime);
-    eventBus.post(new MirrorSyncEvent(repository, result, status));
-    sendNotificationWhenChanged(repository, configuration, status.getResult());
-    statusStore.setStatus(repository, status);
+  private void startSynchronously(Repository repository, MirrorConfiguration configuration, MirrorMetrics.State state,
+                                  String trigger, Function<MirrorCommandBuilder, MirrorCommandResult> callback) {
+    log.debug("running sync for mirror {}", repository);
+    MirrorProgressTracker progressTracker = new MirrorProgressTracker(repository);
+    if (runningSynchronizations.putIfAbsent(repository.getId(), progressTracker) == null) {
+      Instant startTime = Instant.now();
+      long startNanos = System.nanoTime();
+      metrics.running(repository, 1);
+      try {
+        MirrorCommandResult result;
+        MirrorStatus.Result outcome;
+        try {
+          var response = mirrorCommandCaller.call(repository, configuration, progressTracker, callback);
+          result = response.getResultFromCallback();
+          outcome = getFor(result.getResult(), response.getAppliedFilter());
+        } catch (Exception e) {
+          log.warn("got exception while syncing {}", repository, e);
+          result = new MirrorCommandResult(MirrorCommandResult.ResultType.FAILED, singletonList(e.getMessage()),
+            Duration.ZERO, null, sonia.scm.repository.api.MirrorFailureReason.from(e));
+          outcome = FAILED;
+        }
+        MirrorStatus status = MirrorStatus.create(outcome, startTime);
+        long duration = System.nanoTime() - startNanos;
+        synchronized (metrics) {
+          if (metrics.state(repository) != state) {
+            return;
+          }
+          if (state != null) {
+            state.completed(outcome, trigger, result.getFailureReason(), duration);
+          }
+        }
+        try {
+          eventBus.post(new MirrorSyncEvent(repository, result, status));
+          sendNotificationWhenChanged(repository, configuration, outcome);
+        } finally {
+          synchronized (metrics) {
+            if (metrics.state(repository) == state) {
+              statusStore.setStatus(repository, status);
+              if (state != null) {
+                state.saved(status);
+              }
+            }
+          }
+        }
+      } finally {
+        metrics.running(repository, -1);
+        runningSynchronizations.remove(repository.getId(), progressTracker);
+      }
+    } else {
+      log.debug("skipping sync for mirror {}; other sync still running", repository);
+    }
   }
 
   static MirrorStatus.Result getFor(MirrorCommandResult.ResultType type, ConfigurableFilter appliedFilter) {
@@ -189,7 +240,7 @@ class MirrorWorker {
       case REJECTED_UPDATES:
         return checkFilter(appliedFilter);
       default:
-        LOG.warn("got unknown return type: {}", type);
+        log.warn("got unknown return type: {}", type);
         // If we do not know the result, we better prepare for the worst
         return FAILED;
     }

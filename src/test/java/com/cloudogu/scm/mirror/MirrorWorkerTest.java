@@ -49,11 +49,14 @@ import java.util.function.Function;
 import static com.cloudogu.scm.mirror.MirrorStatus.Result.SUCCESS;
 import static java.util.Collections.emptyList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentCaptor.forClass;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -87,9 +90,10 @@ class MirrorWorkerTest {
   @Mock
   private MirrorCommandCaller mirrorCommandCaller;
 
+  private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
   private MirrorWorker worker;
 
-  private final Repository repository = RepositoryTestData.createHeartOfGold();
+  private final Repository repository = RepositoryTestData.createHeartOfGold("git");
 
   @BeforeEach
   void createService() {
@@ -99,7 +103,8 @@ class MirrorWorkerTest {
     }).when(syncExecutor).submit(any(Runnable.class));
     lenient().when(taskDecoratorFactory.decorate(any()))
       .thenAnswer(invocation -> invocation.getArgument(0));
-    worker = new MirrorWorker(new SimpleMeterRegistry(), scheduler, syncExecutor, statusStore, notificationSender, eventBus, mirrorCommandCaller, taskDecoratorFactory);
+    worker = new MirrorWorker(registry, scheduler, syncExecutor, statusStore, notificationSender, eventBus, mirrorCommandCaller, taskDecoratorFactory);
+    worker.configured(repository, createMirrorConfig());
   }
 
   @Test
@@ -126,6 +131,62 @@ class MirrorWorkerTest {
     void supportMirrorCommand() {
       lenient().when(mirrorCommandCaller.call(eq(repository), any(), any(), any()))
         .thenAnswer(invocation -> new MirrorCommandCaller.CallResult(invocation.getArgument(3, Function.class).apply(mirrorCommandBuilder), appliedFilter));
+    }
+
+    @Test
+    void countsFailureOnceEvenWhenPersistenceFails() {
+      when(mirrorCommandBuilder.update()).thenThrow(new java.util.concurrent.CancellationException());
+      doThrow(new IllegalStateException("storage")).when(statusStore).setStatus(eq(repository), any());
+      assertThatThrownBy(() -> worker.startUpdate(repository, createMirrorConfig(), false))
+        .isInstanceOf(IllegalStateException.class);
+      assertThat(registry.get("scm.repository.mirror.sync.failures").tag("reason", "cancelled").counter().count()).isEqualTo(1);
+      assertThat(registry.get("scm.repository.mirror.sync.duration").timer().count()).isEqualTo(1);
+      assertThat(registry.get("scm.repository.mirror.sync.running").tag("repository_type", "git").gauge().value()).isZero();
+    }
+
+    @Test
+    void discardsLateCompletionAfterMirrorIsReconfigured() {
+      when(mirrorCommandBuilder.update()).thenAnswer(invocation -> {
+        worker.removed(repository, true);
+        worker.configured(repository, createMirrorConfig());
+        return new MirrorCommandResult(OK, emptyList(), Duration.ZERO);
+      });
+      worker.startUpdate(repository, createMirrorConfig(), false);
+      verify(statusStore, never()).setStatus(eq(repository), any());
+      assertThat(registry.find("scm.repository.mirror.sync").meters()).isEmpty();
+      assertThat(registry.get("scm.repository.mirror.sync.pending").tag("repository_type", "git").gauge().value()).isZero();
+    }
+
+    @Test
+    void observesTwoOverlappingAttemptsAndQueuedWork() {
+      Repository other = RepositoryTestData.createHeartOfGold("git");
+      other.setId("other-id");
+      other.setName("other-mirror");
+      MirrorConfiguration config = createMirrorConfig();
+      worker.configured(other, config);
+      java.util.Queue<Runnable> waiting = new java.util.ArrayDeque<>();
+      doAnswer(invocation -> {
+        waiting.add(invocation.getArgument(0, Runnable.class));
+        return null;
+      }).when(syncExecutor).submit(any(Runnable.class));
+
+      MirrorCommandResult success = new MirrorCommandResult(OK, emptyList(), Duration.ZERO);
+      when(mirrorCommandCaller.call(eq(other), any(), any(), any())).thenAnswer(invocation -> {
+        assertThat(registry.get("scm.repository.mirror.sync.running").tag("repository_type", "git").gauge().value()).isEqualTo(2);
+        return new MirrorCommandCaller.CallResult<>(success, appliedFilter);
+      });
+      when(mirrorCommandBuilder.update()).thenAnswer(invocation -> {
+        assertThat(registry.get("scm.repository.mirror.sync.pending").tag("repository_type", "git").gauge().value()).isEqualTo(1);
+        waiting.remove().run();
+        return success;
+      });
+      worker.startUpdate(repository, config, false);
+      worker.startUpdate(other, config, false);
+      assertThat(registry.get("scm.repository.mirror.sync.pending").tag("repository_type", "git").gauge().value()).isEqualTo(2);
+      waiting.remove().run();
+      assertThat(registry.get("scm.repository.mirror.sync.running").tag("repository_type", "git").gauge().value()).isZero();
+      assertThat(registry.get("scm.repository.mirror.sync.duration").timers()).hasSize(2)
+        .allSatisfy(timer -> assertThat(timer.count()).isEqualTo(1));
     }
 
     @Test

@@ -19,6 +19,7 @@ plugins {
 }
 
 dependencies {
+  testImplementation "io.micrometer:micrometer-registry-prometheus:1.6.4"
   // define dependencies to other plugins here e.g.:
   // plugin "sonia.scm.plugins:scm-mail-plugin:2.1.0"
    optionalPlugin "sonia.scm.plugins:scm-mail-plugin:2.5.0"

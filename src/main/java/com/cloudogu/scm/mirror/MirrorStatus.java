@@ -46,6 +46,17 @@ public class MirrorStatus {
   @XmlJavaTypeAdapter(XmlInstantAdapter.class)
   private Instant ended;
 
+  @XmlJavaTypeAdapter(XmlInstantAdapter.class)
+  private Instant lastSuccess;
+
+  Instant getLastSuccess() {
+    return result == Result.SUCCESS ? ended : lastSuccess;
+  }
+
+  void retainLastSuccess(MirrorStatus previous) {
+    lastSuccess = result == Result.SUCCESS ? ended : previous == null ? null : previous.getLastSuccess();
+  }
+
   public MirrorStatus(Result result) {
     this.result = result;
   }

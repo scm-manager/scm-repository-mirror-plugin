@@ -1,0 +1,922 @@
+{
+  "uid": "scm-mirror-stability",
+  "title": "SCM-Manager · Mirror stability",
+  "tags": [
+    "SCM-Manager",
+    "mirrors"
+  ],
+  "description": "Mirror outcomes, overdue synchronizations, duration and repository size.",
+  "editable": true,
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "prometheus",
+        "label": "Data source",
+        "type": "datasource",
+        "query": "prometheus",
+        "refresh": 1,
+        "current": {}
+      },
+      {
+        "name": "job",
+        "label": "Job",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$prometheus"
+        },
+        "query": {
+          "query": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\"}, job)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "definition": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\"}, job)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "instance",
+        "label": "Instance",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$prometheus"
+        },
+        "query": {
+          "query": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\"}, instance)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "definition": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\"}, instance)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "repository_type",
+        "label": "Type",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$prometheus"
+        },
+        "query": {
+          "query": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\",instance=~\"${instance:regex}\"}, repository_type)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "definition": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\",instance=~\"${instance:regex}\"}, repository_type)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "repository_namespace",
+        "label": "Repository namespace",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$prometheus"
+        },
+        "query": {
+          "query": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\"}, repository_namespace)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "definition": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\"}, repository_namespace)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      },
+      {
+        "name": "repository_name",
+        "label": "Repository name",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "$prometheus"
+        },
+        "query": {
+          "query": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\"}, repository_name)",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "definition": "label_values({__name__=~\"scm_repository_mirror_sync_interval_seconds|scm_repository_size_bytes\",job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\"}, repository_name)",
+        "refresh": 2,
+        "sort": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "options": []
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Mirror stability",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Last run failed",
+      "description": "Number of mirrors whose latest persisted result is failure.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "count(scm_repository_mirror_sync_last_result{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"} == 3) or 0 * count(scm_repository_mirror_sync_interval_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"})",
+          "legendFormat": "",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Last run warned",
+      "description": "Number of mirrors whose latest persisted result is warning.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "count(scm_repository_mirror_sync_last_result{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"} == 2) or 0 * count(scm_repository_mirror_sync_interval_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"})",
+          "legendFormat": "",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Scheduled mirrors overdue",
+      "description": "Last full success is older than twice the configured interval. Mirrors with no recorded success are shown separately.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "count((time() - scm_repository_mirror_sync_last_success_timestamp_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}) > on (job, instance, repository_type, repository_namespace, repository_name) (2 * (scm_repository_mirror_sync_interval_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"} > 0))) or 0 * count(scm_repository_mirror_sync_interval_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"})",
+          "legendFormat": "",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Scheduled mirrors without success",
+      "description": "Scheduled mirrors without a recorded successful run. Includes newly configured mirrors.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "graphMode": "none",
+        "colorMode": "value"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "count((scm_repository_mirror_sync_interval_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"} > 0) unless on (job, instance, repository_type, repository_namespace, repository_name) scm_repository_mirror_sync_last_success_timestamp_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}) or 0 * count(scm_repository_mirror_sync_interval_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"})",
+          "legendFormat": "",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Latest result by mirror",
+      "description": "Most recent persisted result. A warning can indicate rejected updates.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Not yet run",
+                  "color": "gray",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Success",
+                  "color": "green",
+                  "index": 1
+                },
+                "2": {
+                  "text": "Warning",
+                  "color": "orange",
+                  "index": 2
+                },
+                "3": {
+                  "text": "Failure",
+                  "color": "red",
+                  "index": 3
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "scm_repository_mirror_sync_last_result{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}",
+          "legendFormat": "",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true,
+              "__name__": true,
+              "job": true
+            },
+            "renameByName": {
+              "Value": "Result",
+              "repository_namespace": "Namespace",
+              "repository_name": "Repository",
+              "repository_type": "Type",
+              "instance": "Instance"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Longest time since success",
+      "description": "Ten mirrors with the oldest recorded full success. Manual mirrors can appear here. This age measures check freshness.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "topk(10, clamp_min(time() - scm_repository_mirror_sync_last_success_timestamp_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}, 0))",
+          "legendFormat": "{{repository_namespace}}/{{repository_name}} · {{instance}}",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Synchronization trends",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Runs by result",
+      "description": "Estimated completed runs per rolling hour. Missing series have no scraped activity yet.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "sum by (result) (increase(scm_repository_mirror_sync_total{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}[1h]))",
+          "legendFormat": "{{result}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Failures by reason",
+      "description": "Estimated failed attempts per rolling hour, grouped by reported cause.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "sum by (reason) (increase(scm_repository_mirror_sync_failures_total{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}[1h]))",
+          "legendFormat": "{{reason}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Synchronization duration",
+      "description": "Histogram estimates across selected mirrors and outcomes over a rolling hour. Use the Mirror Log for the exact duration of an individual run.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(scm_repository_mirror_sync_duration_seconds_bucket{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}[1h])))",
+          "legendFormat": "p50",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(scm_repository_mirror_sync_duration_seconds_bucket{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}[1h])))",
+          "legendFormat": "p95",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Running and pending",
+      "description": "Instance totals by repository type. Namespace and repository filters apply only to metrics with those labels.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 22,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "sum by (repository_type) (scm_repository_mirror_sync_running{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\"})",
+          "legendFormat": "Running · {{repository_type}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "sum by (repository_type) (scm_repository_mirror_sync_pending{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\"})",
+          "legendFormat": "Pending · {{repository_type}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "Repository size",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "bargauge",
+      "title": "Largest repositories",
+      "description": "Top ten by last measured local size, summed across all four components. The same filters let you compare a mirror’s size with its synchronization duration.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "topk(10, sum by (job, instance, repository_type, repository_namespace, repository_name) (scm_repository_size_bytes{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}))",
+          "legendFormat": "{{repository_namespace}}/{{repository_name}} · {{instance}}",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Storage by component",
+      "description": "Total last measured bytes by component across selected repositories. Select one instance if multiple targets report the same storage.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 31,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "sum by (component) (scm_repository_size_bytes{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"})",
+          "legendFormat": "{{component}}",
+          "editorMode": "code",
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "bargauge",
+      "title": "Oldest size measurements",
+      "description": "Ten repositories with the oldest successful size scan. The size plugin first publishes a series after a successful measurement.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "$prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 39,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": false
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$prometheus"
+          },
+          "expr": "topk(10, clamp_min(time() - scm_repository_size_last_success_timestamp_seconds{job=~\"${job:regex}\",instance=~\"${instance:regex}\",repository_type=~\"${repository_type:regex}\",repository_namespace=~\"${repository_namespace:regex}\",repository_name=~\"${repository_name:regex}\"}, 0))",
+          "legendFormat": "{{repository_namespace}}/{{repository_name}} · {{instance}}",
+          "editorMode": "code",
+          "instant": true,
+          "range": false,
+          "format": "time_series"
+        }
+      ]
+    }
+  ]
+}

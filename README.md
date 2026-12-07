@@ -35,6 +35,8 @@ If the browser does not start automatically, start it manually and go to [http:/
 
 In this mode each change to web files (src/main/js or src/main/webapp), should trigger reload of the browser with the made changes.
 
+For local monitoring, import the [Grafana mirror stability dashboard](dev/monitoring/README.md).
+
 ## Directory & File structure
 
 A quick look at the files and directories you'll see in an SCM-Manager project.

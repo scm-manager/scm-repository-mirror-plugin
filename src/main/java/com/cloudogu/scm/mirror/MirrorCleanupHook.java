@@ -40,11 +40,14 @@ public class MirrorCleanupHook {
     this.scheduler = scheduler;
   }
 
-  @Subscribe
+  @Subscribe(async = false)
   public void cleanupSchedules(RepositoryEvent event) {
     if (event.getEventType() == HandlerEventType.DELETE) {
       LOG.debug("cleanup schedule for repository {} due to deletion", event.getItem());
       scheduler.get().cancel(event.getItem());
+      scheduler.get().removed(event.getItem(), false);
+    } else if (event.getEventType() == HandlerEventType.MODIFY) {
+      scheduler.get().renamed(event.getItem());
     }
   }
 }

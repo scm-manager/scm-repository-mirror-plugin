@@ -30,6 +30,17 @@ class MirrorStatusStoreTest {
   private MirrorStatusStore statusStore = new MirrorStatusStore(storeFactory);
 
   @Test
+  void retainsSuccessfulCompletionAcrossFailuresAndClearsItOnRemoval() {
+    Repository repository = RepositoryTestData.createHeartOfGold();
+    MirrorStatus success = MirrorStatus.create(SUCCESS, java.time.Instant.EPOCH);
+    statusStore.setStatus(repository, success);
+    statusStore.setStatus(repository, MirrorStatus.create(MirrorStatus.Result.FAILED, java.time.Instant.now()));
+    assertThat(new MirrorStatusStore(storeFactory).getStatus(repository).getLastSuccess()).isEqualTo(success.getEnded());
+    statusStore.remove(repository);
+    assertThat(statusStore.getStatus(repository)).isNull();
+  }
+
+  @Test
   void shouldStoreStatus() {
     Repository repository = RepositoryTestData.createHeartOfGold();
     statusStore.setStatus(repository, new MirrorStatus(SUCCESS));

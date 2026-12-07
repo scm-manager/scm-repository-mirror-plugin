@@ -41,15 +41,15 @@ class ConfigurableFilterRemovalTest {
 
   private final MirrorConfiguration configuration = new MirrorConfiguration();
   private final ConfigurableFilter mirrorFilter = new ConfigurableFilter(configuration, emptyList());
-  private final MirrorFilter.Filter filter = mirrorFilter.getFilter(null);
+  private final MirrorFilter.Filter<RejectionReason> filter = mirrorFilter.getFilter(null);
 
   @ParameterizedTest
   @MethodSource("updateTypes")
   void shouldRemoveExcludedRefs(Optional<UpdateType> updateType) {
     configuration.setBranchesAndTagsPatterns(List.of("main"));
 
-    Result branchResult = filter.acceptBranch(branch("feature/local", updateType));
-    Result tagResult = filter.acceptTag(tag("beta/1.0", updateType));
+    Result<RejectionReason> branchResult = filter.acceptBranch(branch("feature/local", updateType));
+    Result<RejectionReason> tagResult = filter.acceptTag(tag("beta/1.0", updateType));
 
     assertThat(branchResult.isRemovalRequested()).isTrue();
     assertThat(tagResult.isRemovalRequested()).isTrue();
@@ -64,8 +64,8 @@ class ConfigurableFilterRemovalTest {
     configuration.setAllBranchesProtected(false);
     configuration.setBranchesAndTagsPatterns(List.of("main"));
 
-    Result branchResult = filter.acceptBranch(branch("feature/local", updateType));
-    Result tagResult = filter.acceptTag(tag("beta/1.0", updateType));
+    Result<RejectionReason> branchResult = filter.acceptBranch(branch("feature/local", updateType));
+    Result<RejectionReason> tagResult = filter.acceptTag(tag("beta/1.0", updateType));
 
     assertPreserved(branchResult, "does not match configured patterns");
     assertPreserved(tagResult, "does not match configured patterns");

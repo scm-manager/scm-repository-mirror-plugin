@@ -34,7 +34,13 @@ public class MirrorStatusStore {
   }
 
   void setStatus(Repository repository, MirrorStatus status) {
-    createStore(repository).put(STORE_ID, status);
+    DataStore<MirrorStatus> store = createStore(repository);
+    status.retainLastSuccess(store.get(STORE_ID));
+    store.put(STORE_ID, status);
+  }
+
+  void remove(Repository repository) {
+    createStore(repository).remove(STORE_ID);
   }
 
   public MirrorStatus getStatus(Repository repository) {

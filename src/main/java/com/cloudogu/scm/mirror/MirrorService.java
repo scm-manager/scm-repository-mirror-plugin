@@ -75,9 +75,11 @@ public class MirrorService {
 
   public void updateMirror(Repository repository, boolean reloadLfs) {
     MirrorPermissions.checkRepositoryMirrorPermission(repository);
-    MirrorConfiguration configuration = configurationStore.getApplicableConfiguration(repository)
-      .orElseThrow(() -> new NotConfiguredForMirrorException(repository));
-    mirrorWorker.startUpdate(repository, configuration, reloadLfs);
+    synchronized (configurationStore) {
+      MirrorConfiguration configuration = configurationStore.getApplicableConfiguration(repository)
+        .orElseThrow(() -> new NotConfiguredForMirrorException(repository));
+      mirrorWorker.startUpdate(repository, configuration, reloadLfs);
+    }
   }
 
   public MirrorProgress getProgress(Repository repository) {
@@ -95,8 +97,10 @@ public class MirrorService {
   private Consumer<Repository> createMirrorCallback(MirrorConfiguration configuration) {
     return repository -> {
       LOG.info("created new repository {} as mirror; initializing", repository);
-      configurationStore.setConfiguration(repository, configuration);
-      mirrorWorker.startInitialSync(repository, configurationStore.getApplicableConfiguration(repository).get());
+      synchronized (configurationStore) {
+        configurationStore.setConfiguration(repository, configuration);
+        mirrorWorker.startInitialSync(repository, configurationStore.getApplicableConfiguration(repository).get());
+      }
     };
   }
 

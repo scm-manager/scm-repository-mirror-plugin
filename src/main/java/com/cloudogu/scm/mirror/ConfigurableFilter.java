@@ -30,7 +30,7 @@ import static com.cloudogu.scm.mirror.MirrorGpgVerificationType.NONE;
 import static sonia.scm.repository.api.MirrorFilter.Result.accept;
 
 @SuppressWarnings("UnstableApiUsage")
-class ConfigurableFilter implements MirrorFilter {
+class ConfigurableFilter implements MirrorFilter<RejectionReason> {
 
   public static final String MESSAGE_PATTERN_NOT_MATCHED = "does not match configured patterns";
   public static final String MESSAGE_NO_VALID_SIGNATURE = "no valid signature";
@@ -47,10 +47,10 @@ class ConfigurableFilter implements MirrorFilter {
   }
 
   @Override
-  public Filter getFilter(FilterContext context) {
-    return new Filter() {
+  public Filter<RejectionReason> getFilter(FilterContext context) {
+    return new Filter<>() {
       @Override
-      public Result acceptBranch(BranchUpdate branch) {
+      public Result<RejectionReason> acceptBranch(BranchUpdate branch) {
         if (!matchesPattern(branch.getBranchName())) {
           return excludeReference();
         }
@@ -59,7 +59,7 @@ class ConfigurableFilter implements MirrorFilter {
         }
         if (configuration.isFastForwardOnly() && branch.isForcedUpdate()) {
           issuesFound = true;
-          return Result.reject(MESSAGE_NO_FAST_FORWARD);
+          return Result.reject(MESSAGE_NO_FAST_FORWARD, RejectionReason.NON_FAST_FORWARD);
         }
         if (configuration.getGpgVerificationType() == NONE) {
           return accept();
@@ -68,7 +68,7 @@ class ConfigurableFilter implements MirrorFilter {
       }
 
       @Override
-      public Result acceptTag(TagUpdate tag) {
+      public Result<RejectionReason> acceptTag(TagUpdate tag) {
         if (!matchesPattern(tag.getTagName())) {
           return excludeReference();
         }
@@ -81,10 +81,21 @@ class ConfigurableFilter implements MirrorFilter {
         return tag.getTag().map(t -> checkForAcceptedSignature(t.getSignatures())).orElseGet(Result::accept);
       }
 
-      private Result checkForAcceptedSignature(List<Signature> signatures) {
+      private Result<RejectionReason> checkForAcceptedSignature(List<Signature> signatures) {
         boolean result = hasAcceptedSignature(signatures);
         issuesFound |= !result;
-        return result? accept(): Result.reject(MESSAGE_NO_VALID_SIGNATURE);
+        if (result) {
+          return accept();
+        }
+        RejectionReason reason;
+        if (signatures.isEmpty()) {
+          reason = RejectionReason.MISSING_SIGNATURE;
+        } else if (signatures.stream().anyMatch(s -> s.getStatus() == SignatureStatus.INVALID)) {
+          reason = RejectionReason.INVALID_SIGNATURE;
+        } else {
+          reason = RejectionReason.UNTRUSTED_KEY;
+        }
+        return Result.reject(MESSAGE_NO_VALID_SIGNATURE, reason);
       }
 
       private boolean hasAcceptedSignature(List<Signature> signatures) {
@@ -109,10 +120,10 @@ class ConfigurableFilter implements MirrorFilter {
       configuration.getBranchesAndTagsPatterns().stream().anyMatch(globPattern -> GlobUtil.matches(globPattern, name));
   }
 
-  private Result excludeReference() {
+  private Result<RejectionReason> excludeReference() {
     return configuration.isAllBranchesProtected()
-      ? Result.remove(MESSAGE_PATTERN_NOT_MATCHED)
-      : Result.reject(MESSAGE_PATTERN_NOT_MATCHED);
+      ? Result.remove(MESSAGE_PATTERN_NOT_MATCHED, RejectionReason.FILTERED)
+      : Result.reject(MESSAGE_PATTERN_NOT_MATCHED, RejectionReason.FILTERED);
   }
 
   private boolean hasSignatureFromUser(Signature signature) {
@@ -139,4 +150,8 @@ class ConfigurableFilter implements MirrorFilter {
   public boolean hadIssues() {
     return issuesFound;
   }
+}
+
+enum RejectionReason {
+  FILTERED, NON_FAST_FORWARD, INVALID_SIGNATURE, MISSING_SIGNATURE, UNTRUSTED_KEY, UNKNOWN
 }

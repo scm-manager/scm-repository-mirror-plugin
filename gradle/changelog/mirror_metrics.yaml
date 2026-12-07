@@ -1,0 +1,2 @@
+- type: added
+  description: Expose metrics for repository mirror configuration, synchronization outcomes and timing

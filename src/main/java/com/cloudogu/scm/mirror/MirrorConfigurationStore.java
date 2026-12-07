@@ -104,12 +104,13 @@ public class MirrorConfigurationStore implements Initable {
     });
   }
 
-  private void setConfiguration(Repository repository, UnaryOperator<MirrorConfiguration> applicator) {
+  private synchronized void setConfiguration(Repository repository, UnaryOperator<MirrorConfiguration> applicator) {
     MirrorPermissions.checkRepositoryMirrorPermission(repository);
     LOG.debug("setting new configuration for repository {}", repository);
     ConfigurationStore<MirrorConfiguration> store = createConfigurationStore(repository);
     MirrorConfiguration newConfiguration = store.getOptional().map(applicator).orElseGet(() -> applicator.apply(new MirrorConfiguration()));
     store.set(newConfiguration);
+    scheduler.configured(repository, newConfiguration);
     if (newConfiguration.getSynchronizationPeriod() == null) {
       scheduler.cancel(repository);
     } else {
@@ -117,11 +118,12 @@ public class MirrorConfigurationStore implements Initable {
     }
   }
 
-  public void deleteConfiguration(Repository repository) {
+  public synchronized void deleteConfiguration(Repository repository) {
     MirrorPermissions.checkRepositoryMirrorPermission(repository);
     LOG.debug("unmirror repository {}", repository);
     ConfigurationStore<MirrorConfiguration> store = createConfigurationStore(repository);
     store.delete();
+    scheduler.removed(repository, true);
     scheduler.cancel(repository);
   }
 
@@ -234,9 +236,12 @@ public class MirrorConfigurationStore implements Initable {
   }
 
   private void init(Repository repository) {
-    getConfiguration(repository)
-      .filter(configuration -> configuration.getSynchronizationPeriod() != null)
-      .ifPresent(configuration -> scheduler.scheduleNow(repository, configuration));
+    getConfiguration(repository).ifPresent(configuration -> {
+      scheduler.configured(repository, configuration);
+      if (configuration.getSynchronizationPeriod() != null) {
+        scheduler.scheduleNow(repository, configuration);
+      }
+    });
   }
 
   private ConfigurationStore<MirrorConfiguration> createConfigurationStore(Repository repository) {

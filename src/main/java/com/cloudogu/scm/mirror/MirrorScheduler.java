@@ -35,6 +35,18 @@ class MirrorScheduler  {
     this.worker = worker;
   }
 
+  void configured(Repository repository, MirrorConfiguration configuration) {
+    worker.configured(repository, configuration);
+  }
+
+  void renamed(Repository repository) {
+    worker.renamed(repository);
+  }
+
+  void removed(Repository repository, boolean clearStatus) {
+    worker.removed(repository, clearStatus);
+  }
+
   void scheduleNow(Repository repository, MirrorConfiguration configuration) {
     schedule(repository, configuration, 5);
   }
