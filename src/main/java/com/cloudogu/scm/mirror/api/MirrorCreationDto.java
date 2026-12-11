@@ -44,8 +44,9 @@ public class MirrorCreationDto {
 
   @NotBlank
   private String url;
-  @Min(1)
-  private Integer synchronizationPeriod;
+
+  @Min(0)
+  private int synchronizationPeriod;
   private List<String> managingUsers;
 
   @Valid

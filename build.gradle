@@ -19,6 +19,7 @@ plugins {
 }
 
 dependencies {
+  implementation "org.openapitools:jackson-databind-nullable:0.2.13"
   testImplementation "io.micrometer:micrometer-registry-prometheus:1.6.4"
   // define dependencies to other plugins here e.g.:
   // plugin "sonia.scm.plugins:scm-mail-plugin:2.1.0"

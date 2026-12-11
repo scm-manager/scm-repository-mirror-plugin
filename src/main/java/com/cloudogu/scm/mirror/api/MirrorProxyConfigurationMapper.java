@@ -18,11 +18,13 @@ package com.cloudogu.scm.mirror.api;
 
 import com.cloudogu.scm.mirror.MirrorProxyConfiguration;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 
 @Mapper
 public interface MirrorProxyConfigurationMapper {
 
   MirrorProxyConfigurationDto map(MirrorProxyConfiguration configuration);
+  @Mapping(target = "excludes", ignore = true)
   MirrorProxyConfiguration map(MirrorProxyConfigurationDto configurationDto);
 
 }

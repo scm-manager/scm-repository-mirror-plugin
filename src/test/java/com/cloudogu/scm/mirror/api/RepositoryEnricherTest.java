@@ -107,7 +107,7 @@ class RepositoryEnricherTest {
   @Test
   void shouldAppendDisabledStatusAsEmbeddedForDisabledMirrorRepository() {
     HalEnricherContext context = HalEnricherContext.of(REPOSITORY);
-    mockExistingConfiguration(null);
+    mockExistingConfiguration(0);
 
     enricher.enrich(context, appender);
 
@@ -197,7 +197,7 @@ class RepositoryEnricherTest {
     }
   }
 
-  private void mockExistingConfiguration(Integer synchronizationPeriod) {
+  private void mockExistingConfiguration(int synchronizationPeriod) {
     MirrorConfiguration configuration = new MirrorConfiguration();
     configuration.setSynchronizationPeriod(synchronizationPeriod);
     when(configurationService.getConfiguration(REPOSITORY)).thenReturn(of(configuration));

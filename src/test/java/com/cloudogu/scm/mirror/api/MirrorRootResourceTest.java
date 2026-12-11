@@ -16,10 +16,12 @@
 
 package com.cloudogu.scm.mirror.api;
 
+import com.cloudogu.scm.mirror.GlobalMirrorConfiguration;
 import com.cloudogu.scm.mirror.LogEntry;
 import com.cloudogu.scm.mirror.LogStore;
 import com.cloudogu.scm.mirror.MirrorAccessConfiguration;
 import com.cloudogu.scm.mirror.MirrorConfiguration;
+import com.cloudogu.scm.mirror.MirrorGpgVerificationType;
 import com.cloudogu.scm.mirror.MirrorSourceUrlSupport;
 import com.cloudogu.scm.mirror.MirrorConfigurationStore;
 import com.cloudogu.scm.mirror.MirrorProgress;
@@ -29,6 +31,7 @@ import com.cloudogu.scm.mirror.MirrorStatus;
 import com.cloudogu.scm.mirror.MirrorStatus.Result;
 import com.fasterxml.jackson.databind.JsonNode;
 import de.otto.edison.hal.Links;
+import jakarta.ws.rs.core.MediaType;
 import org.github.sdorra.jse.ShiroExtension;
 import org.github.sdorra.jse.SubjectAware;
 import org.jboss.resteasy.mock.MockHttpRequest;
@@ -38,6 +41,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -55,12 +60,13 @@ import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.ext.ExceptionMapper;
 import jakarta.ws.rs.ext.Provider;
 import java.io.IOException;
-import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Instant;
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import static com.google.common.io.Resources.getResource;
 import static com.google.common.io.Resources.toByteArray;
@@ -72,11 +78,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static sonia.scm.web.MockScmPathInfoStore.forUri;
 
@@ -96,6 +102,8 @@ class MirrorRootResourceTest {
   @Mock
   private LogStore logStore;
 
+  private final Repository repository = RepositoryTestData.createHeartOfGold();
+
   private final GlobalMirrorConfigurationToGlobalConfigurationDtoMapper toDtoMapper = Mappers.getMapper(GlobalMirrorConfigurationToGlobalConfigurationDtoMapper.class);
   private final MirrorAccessConfigurationToConfigurationDtoMapper configurationToConfigurationDtoMapper = Mappers.getMapper(MirrorAccessConfigurationToConfigurationDtoMapper.class);
   private final MirrorFilterConfigurationToDtoMapper toFiltersDtoMapper = Mappers.getMapper(MirrorFilterConfigurationToDtoMapper.class);
@@ -110,21 +118,95 @@ class MirrorRootResourceTest {
     dispatcher.addSingletonResource(new MirrorRootResource(of(mirrorResource), repositoryLinkProvider, mirrorService, configurationStore, toDtoMapper));
   }
 
+  @BeforeEach
+  void setUpManager() {
+    lenient().doReturn(repository).when(repositoryManager).get(repository.getNamespaceAndName());
+  }
+
+  @BeforeEach
+  void mockExistingConfiguration() {
+    MirrorConfiguration existingConfiguration =
+      new MirrorConfiguration(
+        "http://hog/",
+        42,
+        emptyList(),
+        new MirrorAccessConfiguration.UsernamePasswordCredential("dent", "hog"),
+        new MirrorConfiguration.CertificateCredential(CERTIFICATE, "hg2g"),
+        new MirrorProxyConfiguration(true, "foo.bar", 1337, "trillian", "secret123"));
+
+    lenient().when(configurationStore.getConfiguration(repository)).thenReturn(Optional.of(existingConfiguration));
+  }
+
   @Nested
   class ForNewMirror {
     @BeforeEach
     void initMocks() {
-      when(mirrorService.createMirror(any(), any())).thenAnswer(invocationOnMock -> invocationOnMock.getArgument(1));
-      when(repositoryLinkProvider.get(any())).thenAnswer(invocationOnMock -> {
+      lenient().when(mirrorService.createMirror(any(), any())).thenAnswer(invocationOnMock -> invocationOnMock.getArgument(1));
+      lenient().when(repositoryLinkProvider.get(any())).thenAnswer(invocationOnMock -> {
         NamespaceAndName namespaceAndName = invocationOnMock.getArgument(0, NamespaceAndName.class);
         return format("/repository/%s/%s", namespaceAndName.getNamespace(), namespaceAndName.getName());
       });
     }
 
     @Test
-    void shouldExecuteBasicRequest() throws URISyntaxException {
-      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories")
-        .json("{'namespace':'hitchhiker', 'name':'HeartOfGold', 'type':'git', 'url':'http://hog/git', 'synchronizationPeriod':42, 'gpgVerificationType':'NONE','proxyConfiguration':{}}");
+    void shouldFailBecauseSynchronizationPeriodIsLessThanZero() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories").json(
+        """
+        {
+          "namespace":"hitchhiker",
+          "name":"HeartOfGold",
+          "type":"git",
+          "url":"http://hog/git",
+          "synchronizationPeriod":-1,
+          "gpgVerificationType":"NONE",
+          "proxyConfiguration":{}
+        }
+        """);
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(400);
+      verifyNoInteractions(mirrorService);
+    }
+
+    @Test
+    void shouldFailBecauseSynchronizationPeriodIsNotAnAllowedValue() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories").json(
+        """
+        {
+          "namespace":"hitchhiker",
+          "name":"HeartOfGold",
+          "type":"git",
+          "url":"http://hog/git",
+          "synchronizationPeriod": 42,
+          "gpgVerificationType":"NONE",
+          "proxyConfiguration":{}
+        }
+        """);
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(400);
+      verifyNoInteractions(mirrorService);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3, 5, 15, 30, 60, 120, 240, 720, 1440})
+    void shouldExecuteBasicRequestWithEveryAllowedSynchronizationPeriod(int synchronizationPeriod) throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories").json(String.format(
+      """
+      {
+        "namespace":"hitchhiker",
+        "name":"HeartOfGold",
+        "type":"git",
+        "url":"http://hog/git",
+        "synchronizationPeriod": %d,
+        "gpgVerificationType":"NONE",
+        "proxyConfiguration":{}
+      }
+      """, synchronizationPeriod));
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -135,7 +217,7 @@ class MirrorRootResourceTest {
       verify(mirrorService).createMirror(
         argThat(mirrorRequest -> {
           assertThat(mirrorRequest.getUrl()).isEqualTo("http://hog/git");
-          assertThat(mirrorRequest.getSynchronizationPeriod()).isEqualTo(42);
+          assertThat(mirrorRequest.getSynchronizationPeriod()).isEqualTo(synchronizationPeriod);
           return true;
         }),
         argThat(repository -> {
@@ -148,8 +230,19 @@ class MirrorRootResourceTest {
 
     @Test
     void shouldConfigureBasicAuth() throws URISyntaxException {
-      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories")
-        .json("{'namespace':'hitchhiker', 'name':'HeartOfGold', 'type':'git', 'url':'http://hog/git', 'synchronizationPeriod':42, 'usernamePasswordCredential':{'username':'trillian','password':'hog'}, 'gpgVerificationType':'NONE','proxyConfiguration':{}}");
+      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories").json(
+      """
+      {
+        "namespace":"hitchhiker",
+        "name":"HeartOfGold",
+        "type":"git",
+        "url":"http://hog/git",
+        "synchronizationPeriod": 60,
+        "usernamePasswordCredential": {"username":"trillian","password":"hog"},
+        "gpgVerificationType":"NONE",
+        "proxyConfiguration":{}
+      }
+      """);
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -169,8 +262,19 @@ class MirrorRootResourceTest {
 
     @Test
     void shouldConfigureTokenAuthenticationWithoutUsername() throws URISyntaxException {
-      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories")
-        .json("{'namespace':'hitchhiker', 'name':'HeartOfGold', 'type':'git', 'url':'http://hog/git', 'synchronizationPeriod':42, 'usernamePasswordCredential':{'password':'token'}, 'gpgVerificationType':'NONE','proxyConfiguration':{}}");
+      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories").json(
+        """
+        {
+          "namespace":"hitchhiker",
+          "name":"HeartOfGold",
+          "type":"git",
+          "url":"http://hog/git",
+          "synchronizationPeriod": 60,
+          "usernamePasswordCredential": {"password":"token"},
+          "gpgVerificationType":"NONE",
+          "proxyConfiguration":{}
+         }
+        """);
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -189,8 +293,18 @@ class MirrorRootResourceTest {
 
     @Test
     void shouldConfigureCertificateAuth() throws URISyntaxException {
-      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories")
-        .json("{'namespace':'hitchhiker', 'name':'HeartOfGold', 'type':'git', 'url':'http://hog/git', 'synchronizationPeriod':42, 'gpgVerificationType':'NONE', 'certificateCredential':{'certificate':'" + BASE64_ENCODED_CERTIFICATE + "','password':'hog'},'proxyConfiguration':{}}");
+      JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories").json(String.format(
+      """
+      {
+        "namespace":"hitchhiker",
+        "name":"HeartOfGold",
+        "type":"git",
+        "url":"http://hog/git",
+        "synchronizationPeriod": 60,
+        "gpgVerificationType":"NONE",
+        "certificateCredential": {"certificate":"%s","password":"hog"},
+        "proxyConfiguration":{}
+      }""", BASE64_ENCODED_CERTIFICATE));
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -208,91 +322,74 @@ class MirrorRootResourceTest {
     }
   }
 
-  @Test
-  void shouldFailToGetAccessConfigurationForMissingRepository() throws URISyntaxException {
-    MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
-    MockHttpResponse response = new MockHttpResponse();
-
-    dispatcher.invoke(request, response);
-
-    assertThat(response.getStatus()).isEqualTo(404);
-  }
-
-  @Test
-  void shouldFailToGetFilterConfigurationForMissingRepository() throws URISyntaxException {
-    MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/filterConfiguration");
-    MockHttpResponse response = new MockHttpResponse();
-
-    dispatcher.invoke(request, response);
-
-    assertThat(response.getStatus()).isEqualTo(404);
-  }
-
-  @Test
-  void shouldFailToSetAccessConfigurationForMissingRepository() throws URISyntaxException {
-    JsonMockHttpRequest request = JsonMockHttpRequest
-      .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
-      .json("{'url':'http://hog/scm', 'synchronizationPeriod':42,'proxyConfiguration':{}}");
-    MockHttpResponse response = new MockHttpResponse();
-
-    dispatcher.invoke(request, response);
-
-    assertThat(response.getStatus()).isEqualTo(404);
-  }
-
-  @Test
-  void shouldFailToSetFilterConfigurationForMissingRepository() throws URISyntaxException {
-    JsonMockHttpRequest request = JsonMockHttpRequest
-      .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/filterConfiguration")
-      .json("{'gpgVerificationType':'NONE'}");
-    MockHttpResponse response = new MockHttpResponse();
-
-    dispatcher.invoke(request, response);
-
-    assertThat(response.getStatus()).isEqualTo(404);
-  }
-
-  @Test
-  void shouldValidateNewAccessConfiguration() throws URISyntaxException {
-    JsonMockHttpRequest request = JsonMockHttpRequest
-      .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
-      .json("{}");
-    MockHttpResponse response = new MockHttpResponse();
-
-    dispatcher.invoke(request, response);
-
-    assertThat(response.getStatus()).isEqualTo(400);
-    verify(configurationStore, never()).setAccessConfiguration(any(), any());
-  }
-
-  @Test
-  void shouldRetrieveGlobalConfigurationFromService() throws URISyntaxException {
-    MockHttpRequest request = MockHttpRequest
-      .get("/v2/mirror/configuration");
-    MockHttpResponse response = new MockHttpResponse();
-
-    dispatcher.invoke(request, response);
-
-    assertThat(response.getStatus()).isEqualTo(204);
-    verify(configurationStore).getGlobalConfiguration();
-  }
-
   @Nested
-  @ExtendWith(ShiroExtension.class)
-  class ForSingleRepository {
+  class AccessConfigurationTests {
 
-    private final Repository repository = RepositoryTestData.createHeartOfGold();
+    @Test
+    void shouldFailUpdatingBecauseSynchronizationPeriodIsLessThanZero() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest
+        .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
+        .json("""
+          {
+            "url":"http://hog/scm",
+            "synchronizationPeriod":-1,
+            "proxyConfiguration":{}
+          }
+        """);
+      MockHttpResponse response = new MockHttpResponse();
 
-    @BeforeEach
-    void setUpManager() {
-      lenient().doReturn(repository).when(repositoryManager).get(repository.getNamespaceAndName());
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(400);
+      verifyNoInteractions(configurationStore);
+    }
+
+    @Test
+    void shouldFailToGetAccessConfigurationForMissingRepository() throws URISyntaxException {
+      MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/unknown/repository/accessConfiguration");
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void shouldFailToSetAccessConfigurationForMissingRepository() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest
+        .put("/v2/mirror/repositories/unknown/repository/accessConfiguration")
+        .json("""
+          {
+            "url":"http://hog/scm",
+            "synchronizationPeriod": 60,
+            "proxyConfiguration":{}
+          }
+          """);
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void shouldValidateNewAccessConfiguration() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest
+        .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
+        .json("{}");
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(400);
+      verify(configurationStore, never()).setAccessConfiguration(any(), any());
     }
 
     @Test
     void shouldNotValidateProxyConfigurationIfOverwriteIsFalse() throws URISyntaxException {
       JsonMockHttpRequest request = JsonMockHttpRequest
         .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
-        .json("{'url':'test.dummy','synchronizationPeriod':10,'proxyConfiguration':{'overwriteGlobalConfiguration':false}}");
+        .json("{'url':'test.dummy','synchronizationPeriod': 60,'proxyConfiguration':{'overwriteGlobalConfiguration':false}}");
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -350,11 +447,12 @@ class MirrorRootResourceTest {
       verify(configurationStore, never()).setAccessConfiguration(any(), any());
     }
 
-    @Test
-    void shouldSetUrlAndPeriodInAccessConfiguration() throws URISyntaxException {
+    @ParameterizedTest
+    @ValueSource( ints = {0, 1, 2, 3, 5, 15, 30, 60, 120, 240, 720, 1440})
+    void shouldSetUrlAndEveryAllowedPeriodInAccessConfiguration(int synchronizationPeriod) throws URISyntaxException {
       JsonMockHttpRequest request = JsonMockHttpRequest
         .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
-        .json("{'url':'http://hog/scm', 'synchronizationPeriod':42,'proxyConfiguration':{}}");
+        .json(String.format("{'url':'http://hog/scm', 'synchronizationPeriod': %d,'proxyConfiguration':{}}", synchronizationPeriod));
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -365,7 +463,7 @@ class MirrorRootResourceTest {
           eq(repository),
           argThat(configuration -> {
             assertThat(configuration.getUrl()).isEqualTo("http://hog/scm");
-            assertThat(configuration.getSynchronizationPeriod()).isEqualTo(42);
+            assertThat(configuration.getSynchronizationPeriod()).isEqualTo(synchronizationPeriod);
             return true;
           }));
     }
@@ -374,7 +472,7 @@ class MirrorRootResourceTest {
     void shouldSetUsernamePasswordCredentialInAccessConfiguration() throws URISyntaxException {
       JsonMockHttpRequest request = JsonMockHttpRequest
         .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
-        .json("{'url':'http://hog/scm', 'synchronizationPeriod':42, 'usernamePasswordCredential':{'username':'dent', 'password':'hg2g'},'proxyConfiguration':{}}");
+        .json("{'url':'http://hog/scm', 'synchronizationPeriod': 60, 'usernamePasswordCredential':{'username':'dent', 'password':'hg2g'},'proxyConfiguration':{}}");
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -394,7 +492,7 @@ class MirrorRootResourceTest {
     void shouldSetTokenCredentialWithoutUsernameInAccessConfiguration() throws URISyntaxException {
       JsonMockHttpRequest request = JsonMockHttpRequest
         .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
-        .json("{'url':'http://hog/scm', 'synchronizationPeriod':42, 'usernamePasswordCredential':{'password':'token'},'proxyConfiguration':{}}");
+        .json("{'url':'http://hog/scm', 'synchronizationPeriod': 60, 'usernamePasswordCredential':{'password':'token'},'proxyConfiguration':{}}");
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -411,17 +509,294 @@ class MirrorRootResourceTest {
     }
 
     @Test
-    void shouldUnmirrorRepository() throws URISyntaxException {
+    void shouldExposeSourceUrlCapabilityInRestResponse() throws URISyntaxException {
+      when(configurationToConfigurationDtoMapper.sourceUrlSupport.isUrlModifiable(repository)).thenReturn(true);
+      MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
+      JsonMockHttpResponse response = new JsonMockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(200);
+      assertThat(response.getContentAs(JsonNode.class).get("urlModifiable").asBoolean()).isTrue();
+    }
+
+    @Test
+    void shouldGetAccessConfiguration() throws URISyntaxException {
+      MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
+      JsonMockHttpResponse response = new JsonMockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(200);
+      MirrorAccessConfigurationDto configurationDto = response.getContentAs(MirrorAccessConfigurationDto.class);
+      assertThat(configurationDto.getUrl()).isEqualTo("http://hog/");
+      assertThat(configurationDto.getUsernamePasswordCredential().getUsername()).isEqualTo("dent");
+      assertThat(configurationDto.getUsernamePasswordCredential().getPassword()).isEqualTo("_DUMMY_");
+      assertThat(configurationDto.getCertificateCredential().getCertificate()).isNull();
+      assertThat(configurationDto.getCertificateCredential().getPassword()).isEqualTo("_DUMMY_");
+      assertThat(configurationDto.getLinks().getLinkBy("self")).get().extracting("href")
+        .isEqualTo("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
+    }
+
+    @Test
+    @SubjectAware(value = "trillian", permissions = "repository:mirror:*")
+    void shouldCreateUpdateLinkWithPermission() throws URISyntaxException {
+      MirrorConfiguration existingConfiguration =
+        new MirrorConfiguration("http://hog/", 42, emptyList(), null, null, null);
+      when(configurationStore.getConfiguration(repository))
+        .thenReturn(Optional.of(existingConfiguration));
+      MirrorAccessConfigurationDto mirrorConfigurationDto = new MirrorAccessConfigurationDto(new Links.Builder().build());
+      mirrorConfigurationDto.setUrl("http://hog/");
+      mirrorConfigurationDto.setSynchronizationPeriod(42);
+
+      MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
+      JsonMockHttpResponse response = new JsonMockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(200);
+      MirrorAccessConfigurationDto configurationDto = response.getContentAs(MirrorAccessConfigurationDto.class);
+      assertThat(configurationDto.getLinks().getLinkBy("update")).get().extracting("href")
+        .isEqualTo("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
+    }
+  }
+
+  @Nested
+  class AccessConfigurationPatch {
+
+    private final MirrorConfiguration current = new MirrorConfiguration();
+    private MirrorAccessConfiguration updated;
+
+    @BeforeEach
+    void setUpPatch() {
+      current.setUrl("https://example.org/repo");
+      current.setSynchronizationPeriod(15);
+      current.setManagingUsers(singletonList("dent"));
+      current.setUsernamePasswordCredential(new MirrorAccessConfiguration.UsernamePasswordCredential("dent", "secret"));
+      current.setCertificateCredential(new MirrorAccessConfiguration.CertificateCredential(new byte[]{1, 2}, "pkcs12"));
+      current.setProxyConfiguration(new MirrorProxyConfiguration(true, "proxy", 8080, "proxyuser", "proxypass"));
+      lenient().doAnswer(invocation -> {
+        Function<MirrorAccessConfiguration, MirrorAccessConfiguration> patch = invocation.getArgument(1);
+        updated = patch.apply(current);
+        return null;
+      }).when(configurationStore).updateAccessConfiguration(eq(repository), any());
+      dispatcher.getProviderFactory().registerProvider(ConstraintViolationExceptionMapper.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2, 3, 5, 15, 30, 60, 120, 240, 720, 1440})
+    void shouldAcceptEveryAllowedSynchronizationPeriod(int synchronizationPeriod) throws URISyntaxException {
+      assertThat(patch(String.format("""
+          {
+          "synchronizationPeriod": %d
+          }
+          """, synchronizationPeriod))).isEqualTo(204);
+
+      assertThat(updated.getSynchronizationPeriod()).isEqualTo(synchronizationPeriod);
+    }
+
+    @Test
+    void shouldPreserveOmittedSecretsWhenMergingObjects() throws URISyntaxException {
+      assertThat(patch("""
+          {"usernamePasswordCredential":{"username":"trillian"}, "certificateCredential":{"password":"new"},
+           "proxyConfiguration":{"host":"new-proxy"}, "managingUsers":["ford"]}
+          """)).isEqualTo(204);
+
+      assertThat(updated.getUrl()).isEqualTo(current.getUrl());
+      assertThat(updated.getSynchronizationPeriod()).isEqualTo(15);
+      assertThat(updated.getManagingUsers()).containsExactly("ford");
+      assertThat(updated.getUsernamePasswordCredential().getUsername()).isEqualTo("trillian");
+      assertThat(updated.getUsernamePasswordCredential().getPassword()).isEqualTo("secret");
+      assertThat(updated.getCertificateCredential().getCertificate()).containsExactly(1, 2);
+      assertThat(updated.getCertificateCredential().getPassword()).isEqualTo("new");
+      assertThat(updated.getProxyConfiguration().getHost()).isEqualTo("new-proxy");
+      assertThat(updated.getProxyConfiguration().getPassword()).isEqualTo("proxypass");
+    }
+
+    @Test
+    void shouldClearOnlyExplicitNulls() throws URISyntaxException {
+      assertThat(patch("""
+          {"synchronizationPeriod":null,"usernamePasswordCredential":null,
+           "certificateCredential":null,"proxyConfiguration":{"password":null}}
+          """)).isEqualTo(204);
+
+      assertThat(updated.getSynchronizationPeriod()).isZero();
+      assertThat(updated.getUsernamePasswordCredential()).isNull();
+      assertThat(updated.getCertificateCredential()).isNull();
+      assertThat(updated.getProxyConfiguration().getPassword()).isNull();
+      assertThat(updated.getProxyConfiguration().getUsername()).isEqualTo("proxyuser");
+      assertThat(updated.getManagingUsers()).containsExactly("dent");
+    }
+
+    @Test
+    void shouldCreateNestedCredentialsAndProxy() throws URISyntaxException {
+      current.setUsernamePasswordCredential(null);
+      current.setCertificateCredential(null);
+      current.setProxyConfiguration(null);
+
+      assertThat(patch("""
+          {"url":"https://example.org/new", "synchronizationPeriod":30, "usernamePasswordCredential":{"password":"token"},
+           "certificateCredential":{"certificate":"AQI=","password":""},
+           "proxyConfiguration":{"overwriteGlobalConfiguration":true,"host":"proxy","port":8080,"username":"dent"}}
+          """)).isEqualTo(204);
+
+      assertThat(updated.getUrl()).isEqualTo("https://example.org/new");
+      assertThat(updated.getSynchronizationPeriod()).isEqualTo(30);
+      assertThat(updated.getUsernamePasswordCredential().getUsername()).isEmpty();
+      assertThat(updated.getUsernamePasswordCredential().getPassword()).isEqualTo("token");
+      assertThat(updated.getCertificateCredential().getCertificate()).containsExactly(1, 2);
+      assertThat(updated.getProxyConfiguration().getPort()).isEqualTo(8080);
+      assertThat(updated.getProxyConfiguration().getUsername()).isEqualTo("dent");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+      "{'url':null}", "{'synchronizationPeriod': -1}", "{'proxyConfiguration':null}",
+      "{'usernamePasswordCredential':{'password':null}}", "{'proxyConfiguration':{'port':0}}",
+      "{'certificateCredential':{'certificate':null}}", "{'certificateCredential':{'certificate':'!'}}"
+    })
+    void shouldRejectInvalidMergedConfiguration(String body) throws URISyntaxException {
+      assertThat(patch(body)).isEqualTo(400);
+      assertThat(updated).isNull();
+      assertThat(current.getUsernamePasswordCredential().getPassword()).isEqualTo("secret");
+      assertThat(current.getProxyConfiguration().getPort()).isEqualTo(8080);
+    }
+
+    private int patch(String body) throws URISyntaxException {
       JsonMockHttpRequest request = JsonMockHttpRequest
-        .post("/v2/mirror/repositories/hitchhiker/HeartOfGold/unmirror")
-        .json("{}");
+        .put("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration")
+        .contentType("application/json").json(body);
+      request.setHttpMethod("PATCH");
+      MockHttpResponse response = new MockHttpResponse();
+      dispatcher.invoke(request, response);
+      return response.getStatus();
+    }
+  }
+
+  @Nested
+  class FilterConfigurationTests {
+
+    @Test
+    void shouldFailToGetFilterConfigurationForMissingRepository() throws URISyntaxException {
+      MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/unknown/repository/filterConfiguration");
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
 
-      assertThat(response.getStatus()).isEqualTo(204);
-      verify(mirrorService).unmirror(any(Repository.class));
+      assertThat(response.getStatus()).isEqualTo(404);
     }
+
+    @Test
+    void shouldFailToSetFilterConfigurationForMissingRepository() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest
+        .put("/v2/mirror/repositories/unknown/repository/filterConfiguration")
+        .json("{'gpgVerificationType':'NONE'}");
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(404);
+    }
+  }
+
+  @Nested
+  @SubjectAware("Trainer Red")
+  class GlobalConfigTests {
+
+    @Test
+    void shouldForbidReadingConfigBecauseOfMissingPermission() throws URISyntaxException {
+      MockHttpRequest request = MockHttpRequest
+        .get("/v2/mirror/configuration");
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(403);
+      verifyNoInteractions(configurationStore);
+    }
+
+    @Test
+    @SubjectAware(permissions = {"configuration:read:mirror"})
+    void shouldRetrieveGlobalConfigurationFromService() throws URISyntaxException {
+      GlobalMirrorConfiguration configuration = new GlobalMirrorConfiguration();
+      configuration.setBranchesAndTagsPatterns(List.of("feature/*", "v*"));
+      when(configurationStore.getGlobalConfiguration()).thenReturn(configuration);
+
+      MockHttpRequest request = MockHttpRequest
+        .get("/v2/mirror/configuration");
+      JsonMockHttpResponse response = new JsonMockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(200);
+      JsonNode responseBody = response.getContentAsJson();
+
+      assertThat(responseBody.get("branchesAndTagsPatterns").asText()).isEqualTo("feature/*,v*");
+
+      verify(configurationStore).getGlobalConfiguration();
+    }
+
+    @Test
+    void shouldForbidWritingConfigBecauseOfMissingPermission() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest
+        .put("/v2/mirror/configuration")
+        .contentType(MediaType.APPLICATION_JSON)
+        .json("""
+          {
+            "httpsOnly": true,
+            "disableRepositoryFilterOverwrite": true,
+            "branchesAndTagsPatterns": "feature/*,v*",
+            "gpgVerificationType": "NONE",
+            "allowedGpgKeys": [],
+            "fastForwardOnly": false,
+            "ignoreLfs": true
+          }
+          """);
+
+      JsonMockHttpResponse response = new JsonMockHttpResponse();
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(403);
+      verifyNoInteractions(configurationStore);
+    }
+
+    @Test
+    @SubjectAware(permissions = {"configuration:write:mirror"})
+    void shouldWriteGlobalConfigurationToService() throws URISyntaxException {
+      GlobalMirrorConfiguration expectedConfig = new GlobalMirrorConfiguration();
+      expectedConfig.setHttpsOnly(true);
+      expectedConfig.setDisableRepositoryFilterOverwrite(true);
+      expectedConfig.setBranchesAndTagsPatterns(List.of("feature/*", "v*"));
+      expectedConfig.setGpgVerificationType(MirrorGpgVerificationType.NONE);
+      expectedConfig.setAllowedGpgKeys(List.of());
+      expectedConfig.setFastForwardOnly(false);
+      expectedConfig.setIgnoreLfs(true);
+
+      JsonMockHttpRequest request = JsonMockHttpRequest
+        .put("/v2/mirror/configuration")
+        .contentType(MediaType.APPLICATION_JSON)
+        .json("""
+          {
+            "httpsOnly": true,
+            "disableRepositoryFilterOverwrite": true,
+            "branchesAndTagsPatterns": "feature/*,v*",
+            "gpgVerificationType": "NONE",
+            "allowedGpgKeys": [],
+            "fastForwardOnly": false,
+            "ignoreLfs": true
+          }
+          """);
+
+      JsonMockHttpResponse response = new JsonMockHttpResponse();
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(204);
+      verify(configurationStore).setGlobalConfiguration(expectedConfig);
+    }
+  }
+
+  @Nested
+  class SyncMirrorTests {
 
     @Test
     void shouldExecuteUpdateRequest() throws URISyntaxException {
@@ -444,9 +819,29 @@ class MirrorRootResourceTest {
       assertThat(response.getStatus()).isEqualTo(204);
       verify(mirrorService).updateMirror(repository, true);
     }
+  }
+
+  @Nested
+  class UnmirrorTests {
+    @Test
+    void shouldUnmirrorRepository() throws URISyntaxException {
+      JsonMockHttpRequest request = JsonMockHttpRequest
+        .post("/v2/mirror/repositories/hitchhiker/HeartOfGold/unmirror")
+        .json("{}");
+      MockHttpResponse response = new MockHttpResponse();
+
+      dispatcher.invoke(request, response);
+
+      assertThat(response.getStatus()).isEqualTo(204);
+      verify(mirrorService).unmirror(any(Repository.class));
+    }
+  }
+
+  @Nested
+  class ProgressTests {
 
     @Test
-    void shouldReturnIdleProgress() throws URISyntaxException, UnsupportedEncodingException {
+    void shouldReturnIdleProgress() throws URISyntaxException {
       when(mirrorService.getProgress(repository)).thenReturn(MirrorProgress.idle());
       MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/progress");
       JsonMockHttpResponse response = new JsonMockHttpResponse();
@@ -461,7 +856,7 @@ class MirrorRootResourceTest {
     }
 
     @Test
-    void shouldReturnRunningProgress() throws URISyntaxException, UnsupportedEncodingException {
+    void shouldReturnRunningProgress() throws URISyntaxException {
       Instant started = Instant.parse("2026-07-09T10:15:30Z");
       Instant updated = Instant.parse("2026-07-09T10:15:42Z");
       when(mirrorService.getProgress(repository)).thenReturn(new MirrorProgress(true, "Build bypass", 42, 21, false, started, updated));
@@ -480,101 +875,19 @@ class MirrorRootResourceTest {
       assertThat(json.get("started").asDouble()).isEqualTo(started.toEpochMilli() / 1000.0);
       assertThat(json.get("updated").asDouble()).isEqualTo(updated.toEpochMilli() / 1000.0);
     }
-
-    @Nested
-    class WithExistingConfiguration {
-
-      @BeforeEach
-      void mockExistingConfiguration() {
-        MirrorConfiguration existingConfiguration =
-          new MirrorConfiguration(
-            "http://hog/",
-            42,
-            emptyList(),
-            new MirrorAccessConfiguration.UsernamePasswordCredential("dent", "hog"),
-            new MirrorConfiguration.CertificateCredential(CERTIFICATE, "hg2g"),
-            new MirrorProxyConfiguration(true, "foo.bar", 1337, "trillian", "secret123"));
-        when(configurationStore.getConfiguration(repository))
-          .thenReturn(Optional.of(existingConfiguration));
-      }
-
-      @Test
-      void shouldExposeSourceUrlCapabilityInRestResponse() throws URISyntaxException {
-        when(configurationToConfigurationDtoMapper.sourceUrlSupport.isUrlModifiable(repository)).thenReturn(true);
-        MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
-        JsonMockHttpResponse response = new JsonMockHttpResponse();
-
-        dispatcher.invoke(request, response);
-
-        assertThat(response.getStatus()).isEqualTo(200);
-        assertThat(response.getContentAs(JsonNode.class).get("urlModifiable").asBoolean()).isTrue();
-      }
-
-      @Test
-      void shouldGetAccessConfiguration() throws URISyntaxException {
-        MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
-        JsonMockHttpResponse response = new JsonMockHttpResponse();
-
-        dispatcher.invoke(request, response);
-
-        assertThat(response.getStatus()).isEqualTo(200);
-        MirrorAccessConfigurationDto configurationDto = response.getContentAs(MirrorAccessConfigurationDto.class);
-        assertThat(configurationDto.getUrl()).isEqualTo("http://hog/");
-        assertThat(configurationDto.getUsernamePasswordCredential().getUsername()).isEqualTo("dent");
-        assertThat(configurationDto.getUsernamePasswordCredential().getPassword()).isEqualTo("_DUMMY_");
-        assertThat(configurationDto.getCertificateCredential().getCertificate()).isNull();
-        assertThat(configurationDto.getCertificateCredential().getPassword()).isEqualTo("_DUMMY_");
-        assertThat(configurationDto.getLinks().getLinkBy("self")).get().extracting("href")
-          .isEqualTo("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
-      }
-
-      @Test
-      @SubjectAware(
-        value = "trillian",
-        permissions = "repository:mirror:*"
-      )
-      void shouldCreateUpdateLinkWithPermission() throws URISyntaxException {
-        MirrorConfiguration existingConfiguration =
-          new MirrorConfiguration("http://hog/", 42, emptyList(), null, null, null);
-        when(configurationStore.getConfiguration(repository))
-          .thenReturn(Optional.of(existingConfiguration));
-        MirrorAccessConfigurationDto mirrorConfigurationDto = new MirrorAccessConfigurationDto(new Links.Builder().build());
-        mirrorConfigurationDto.setUrl("http://hog/");
-        mirrorConfigurationDto.setSynchronizationPeriod(42);
-
-        MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
-        JsonMockHttpResponse response = new JsonMockHttpResponse();
-
-        dispatcher.invoke(request, response);
-
-        assertThat(response.getStatus()).isEqualTo(200);
-        MirrorAccessConfigurationDto configurationDto = response.getContentAs(MirrorAccessConfigurationDto.class);
-        assertThat(configurationDto.getLinks().getLinkBy("update")).get().extracting("href")
-          .isEqualTo("/v2/mirror/repositories/hitchhiker/HeartOfGold/accessConfiguration");
-      }
-    }
   }
 
   @Nested
   class LogTests {
 
-    private final Repository repository = RepositoryTestData.createHeartOfGold();
-
-    @BeforeEach
-    void setUpManager() {
-      doReturn(repository).when(repositoryManager).get(repository.getNamespaceAndName());
-    }
-
     @Test
-    void shouldReturnLogs() throws URISyntaxException, UnsupportedEncodingException {
+    void shouldReturnLogs() throws URISyntaxException {
       when(logStore.get(repository)).thenReturn(Collections.singletonList(log()));
 
       MockHttpRequest request = MockHttpRequest.get("/v2/mirror/repositories/hitchhiker/HeartOfGold/logs");
       JsonMockHttpResponse response = new JsonMockHttpResponse();
 
       dispatcher.invoke(request, response);
-
-      System.out.println(response.getContentAsString());
 
       assertThat(response.getStatus()).isEqualTo(200);
       JsonNode json = response.getContentAsJson();
@@ -608,7 +921,6 @@ class MirrorRootResourceTest {
   }
 
   @BeforeAll
-  @SuppressWarnings("UnstableApiUsage")
   static void readCertificate() throws IOException {
     CERTIFICATE = toByteArray(getResource("com/cloudogu/scm/mirror/client.pfx"));
   }

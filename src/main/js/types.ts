@@ -45,7 +45,7 @@ export type LocalMirrorFilterConfigurationDto = MirrorFilterConfigurationDto & {
 export type MirrorAccessConfigurationDto = HalRepresentation & {
   url: string;
   readonly urlModifiable?: boolean;
-  synchronizationPeriod?: string;
+  synchronizationPeriod: number;
   managingUsers: string[];
   usernamePasswordCredential?: UsernamePasswordCredentialDto;
   certificateCredential?: CertificateCredentialDto;

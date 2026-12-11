@@ -40,7 +40,7 @@ import java.util.List;
 public class MirrorConfiguration implements MirrorAccessConfiguration, LocalFilterConfiguration {
 
   private String url;
-  private Integer synchronizationPeriod;
+  private int synchronizationPeriod;
   private List<String> managingUsers;
   private MirrorAccessConfiguration.UsernamePasswordCredential usernamePasswordCredential;
   private MirrorAccessConfiguration.CertificateCredential certificateCredential;
@@ -75,5 +75,9 @@ public class MirrorConfiguration implements MirrorAccessConfiguration, LocalFilt
 
   public List<RawGpgKey> getAllowedGpgKeys() {
     return allowedGpgKeys != null ? allowedGpgKeys : Collections.emptyList();
+  }
+
+  public boolean isActive() {
+    return synchronizationPeriod > 0;
   }
 }

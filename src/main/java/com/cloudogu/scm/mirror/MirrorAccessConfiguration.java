@@ -32,7 +32,7 @@ import java.util.List;
 public interface MirrorAccessConfiguration {
   String getUrl();
 
-  Integer getSynchronizationPeriod();
+  int getSynchronizationPeriod();
 
   List<String> getManagingUsers();
 

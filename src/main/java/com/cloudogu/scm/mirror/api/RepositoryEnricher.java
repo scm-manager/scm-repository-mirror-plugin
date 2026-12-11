@@ -65,11 +65,11 @@ public class RepositoryEnricher implements HalEnricher {
   }
 
   private void appendStatusEmbedded(HalAppender appender, Repository repository, MirrorConfiguration configuration) {
-    if (configuration.getSynchronizationPeriod() == null) {
-      appender.appendEmbedded("mirrorStatus", new MirrorStatusDto(MirrorStatusDto.Result.DISABLED));
-    } else {
+    if (configuration.isActive()) {
       MirrorStatus status = statusStore.getStatus(repository);
       appender.appendEmbedded("mirrorStatus", new MirrorStatusDto(MirrorStatusDto.Result.valueOf(status.getResult().name())));
+    } else {
+      appender.appendEmbedded("mirrorStatus", new MirrorStatusDto(MirrorStatusDto.Result.DISABLED));
     }
   }
 

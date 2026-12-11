@@ -32,6 +32,7 @@ import sonia.scm.web.security.AdministrationContext;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static sonia.scm.ScmConstraintViolationException.Builder.doThrow;
@@ -95,26 +96,43 @@ public class MirrorConfigurationStore implements Initable {
     setConfiguration(repository, it -> applyAccessConfiguration(repository, it, accessConfiguration));
   }
 
+  public void updateAccessConfiguration(Repository repository, UnaryOperator<MirrorAccessConfiguration> patcher) {
+    setConfiguration(repository, currentConfig -> {
+      MirrorAccessConfiguration patchedConfig = patcher.apply(currentConfig);
+      applyAccessConfiguration(repository, currentConfig, patchedConfig);
+      currentConfig.setUsernamePasswordCredential(patchedConfig.getUsernamePasswordCredential());
+      currentConfig.setCertificateCredential(patchedConfig.getCertificateCredential());
+
+      return currentConfig;
+    }, () -> {
+      throw new NotConfiguredForMirrorException(repository);
+    });
+  }
+
   void setConfiguration(Repository repository, MirrorConfiguration mirrorConfiguration) {
     setConfiguration(repository, it -> {
       applyAccessConfiguration(repository, it, mirrorConfiguration);
       applyLocalFilterConfiguration(it, mirrorConfiguration);
       it.setAllBranchesProtected(mirrorConfiguration.isAllBranchesProtected());
       return it;
-    });
+    }, MirrorConfiguration::new);
   }
 
   private synchronized void setConfiguration(Repository repository, UnaryOperator<MirrorConfiguration> applicator) {
+    setConfiguration(repository, applicator, MirrorConfiguration::new);
+  }
+
+  private void setConfiguration(Repository repository, UnaryOperator<MirrorConfiguration> applicator, Supplier<MirrorConfiguration> defaultConfig) {
     MirrorPermissions.checkRepositoryMirrorPermission(repository);
     LOG.debug("setting new configuration for repository {}", repository);
     ConfigurationStore<MirrorConfiguration> store = createConfigurationStore(repository);
-    MirrorConfiguration newConfiguration = store.getOptional().map(applicator).orElseGet(() -> applicator.apply(new MirrorConfiguration()));
+    MirrorConfiguration newConfiguration = applicator.apply(store.getOptional().orElseGet(defaultConfig));
     store.set(newConfiguration);
     scheduler.configured(repository, newConfiguration);
-    if (newConfiguration.getSynchronizationPeriod() == null) {
-      scheduler.cancel(repository);
-    } else {
+    if (newConfiguration.isActive()) {
       scheduler.schedule(repository, newConfiguration);
+    } else {
+      scheduler.cancel(repository);
     }
   }
 
@@ -238,7 +256,7 @@ public class MirrorConfigurationStore implements Initable {
   private void init(Repository repository) {
     getConfiguration(repository).ifPresent(configuration -> {
       scheduler.configured(repository, configuration);
-      if (configuration.getSynchronizationPeriod() != null) {
+      if (configuration.isActive()) {
         scheduler.scheduleNow(repository, configuration);
       }
     });

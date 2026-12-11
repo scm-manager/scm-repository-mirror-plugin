@@ -40,8 +40,9 @@ public class MirrorAccessConfigurationDto extends HalRepresentation {
 
   @JsonProperty(access = JsonProperty.Access.READ_ONLY)
   private boolean urlModifiable;
-  @Min(1)
-  private Integer synchronizationPeriod;
+
+  @Min(0)
+  private int synchronizationPeriod;
   private List<String> managingUsers;
 
   @Valid

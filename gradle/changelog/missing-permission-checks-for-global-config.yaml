@@ -1,0 +1,2 @@
+- type: fixed
+  description: Missing permission checks for reading and writing global mirror configuration

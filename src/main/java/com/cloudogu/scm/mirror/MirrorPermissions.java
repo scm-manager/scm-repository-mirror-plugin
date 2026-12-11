@@ -35,6 +35,14 @@ public final class MirrorPermissions {
     return RepositoryPermissions.custom(PERMISSION, repository).isPermitted();
   }
 
+  public static void checkGlobalMirrorReadPermission() {
+    ConfigurationPermissions.read(PERMISSION).check();
+  }
+
+  public static void checkGlobalMirrorWritePermission() {
+    ConfigurationPermissions.write(PERMISSION).check();
+  }
+
   public static boolean hasGlobalMirrorPermission() {
     return ConfigurationPermissions.write(PERMISSION).isPermitted();
   }

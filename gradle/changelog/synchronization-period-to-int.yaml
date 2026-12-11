@@ -1,0 +1,2 @@
+- type: changed
+  description: Synchronization period of the mirror access configuration is no longer nullable. Use the value `0` to disable a mirror.

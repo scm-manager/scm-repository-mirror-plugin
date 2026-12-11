@@ -16,6 +16,7 @@
 
 package com.cloudogu.scm.mirror;
 
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -31,6 +32,7 @@ import sonia.scm.auditlog.AuditEntry;
 @XmlRootElement(name = "global-mirror-configuration")
 @XmlAccessorType(XmlAccessType.FIELD)
 @AuditEntry(labels = {"mirror", "config"})
+@EqualsAndHashCode(callSuper = true)
 public class GlobalMirrorConfiguration extends MirrorFilterConfigurationImpl {
 
   private boolean httpsOnly = false;

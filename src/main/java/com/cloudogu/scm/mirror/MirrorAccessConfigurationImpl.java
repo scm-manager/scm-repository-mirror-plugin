@@ -31,7 +31,7 @@ import java.util.List;
 public class MirrorAccessConfigurationImpl implements MirrorAccessConfiguration {
 
   private String url;
-  private Integer synchronizationPeriod;
+  private int synchronizationPeriod;
   private List<String> managingUsers;
 
   private MirrorAccessConfiguration.UsernamePasswordCredential usernamePasswordCredential;

@@ -298,57 +298,57 @@ export const CredentialsControl: FC<MirrorAccessConfigControlProps> = ({ control
 export const createPeriodOptions: (t: (key: string) => string) => SelectItem[] = (t) => [
   {
     label: t("scm-repository-mirror-plugin.form.period.options.oneMinute"),
-    value: "1",
+    value: 1,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.twoMinutes"),
-    value: "2",
+    value: 2,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.threeMinutes"),
-    value: "3",
+    value: 3,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.fiveMinutes"),
-    value: "5",
+    value: 5,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.fifteenMinutes"),
-    value: "15",
+    value: 15,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.thirtyMinutes"),
-    value: "30",
+    value: 30,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.oneHour"),
-    value: "60",
+    value: 60,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.twoHours"),
-    value: "120",
+    value: 120,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.fourHours"),
-    value: "240",
+    value: 240,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.twelveHours"),
-    value: "720",
+    value: 720,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.oneDay"),
-    value: "1440",
+    value: 1440,
   },
   {
     label: t("scm-repository-mirror-plugin.form.period.options.disabled"),
-    value: "0",
+    value: 0,
   },
 ];
 
 export const SynchronizationPeriodControl: FC<MirrorAccessConfigControlProps> = ({ control, isReadonly }) => {
   const [t] = useTranslation("plugins");
-  const { field } = useController({ control, name: "synchronizationPeriod", defaultValue: "60" });
+  const { field } = useController({ control, name: "synchronizationPeriod", defaultValue: 60 });
 
   return (
     <Column className="column is-half">
@@ -359,7 +359,7 @@ export const SynchronizationPeriodControl: FC<MirrorAccessConfigControlProps> = 
         disabled={isReadonly}
         testId="synchronization-period-input"
         {...field}
-        value={field.value || "0"}
+        value={field.value}
       />
     </Column>
   );
@@ -549,10 +549,6 @@ export const coalesceFormValue = <T extends MirrorAccessConfigurationForm>(value
   delete output.userAuthentication;
   delete output.mutualTlsAuthentication;
 
-  if (output.synchronizationPeriod === "0") {
-    delete output.synchronizationPeriod;
-  }
-
   return output as T;
 };
 
@@ -566,7 +562,7 @@ export const PublicKeysControl: FC<MirrorFilterConfigControlProps> = ({ control,
     control,
     name: "allowedGpgKeys",
     rules: {
-      validate: (v) => v?.length > 0,
+      validate: (v) => v?.length !== undefined && v.length > 0,
     },
     shouldUnregister: true,
   });

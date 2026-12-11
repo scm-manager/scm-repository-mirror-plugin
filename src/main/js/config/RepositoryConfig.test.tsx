@@ -85,6 +85,7 @@ describe("mirror source URL configuration", () => {
   beforeEach(() => {
     state.configuration = {
       url: "https://old.example/repository",
+      synchronizationPeriod: 0,
       urlModifiable: true,
       managingUsers: [],
       _links: { update: { href: "/configuration" } },

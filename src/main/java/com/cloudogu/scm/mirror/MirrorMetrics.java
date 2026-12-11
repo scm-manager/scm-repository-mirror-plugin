@@ -75,7 +75,7 @@ final class MirrorMetrics {
       repositories.get(repo.getType()).incrementAndGet();
       return new State(repo);
     });
-    state.interval = config.getSynchronizationPeriod() == null ? 0 : TimeUnit.MINUTES.toSeconds(config.getSynchronizationPeriod());
+    state.interval = TimeUnit.MINUTES.toSeconds(config.getSynchronizationPeriod());
     state.status = status;
     state.registerGauges();
   }

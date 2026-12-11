@@ -16,9 +16,13 @@
 
 package com.cloudogu.scm.mirror.api;
 
+import com.cloudogu.scm.mirror.MirrorAccessConfiguration;
 import com.cloudogu.scm.mirror.MirrorAccessConfigurationImpl;
 import com.cloudogu.scm.mirror.MirrorConfiguration;
+import jakarta.ws.rs.BadRequestException;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
+import sonia.scm.web.api.DtoValidator;
 
 import java.util.Base64;
 
@@ -29,6 +33,35 @@ abstract class MirrorAccessConfigurationDtoToConfigurationMapper {
 
   abstract MirrorConfiguration.UsernamePasswordCredential map(UsernamePasswordCredentialDto credentialDto);
   abstract MirrorConfiguration.CertificateCredential map(CertificateCredentialDto credentialDto);
+
+  @Mapping(target = "attributes", ignore = true)
+  @Mapping(target = "urlModifiable", ignore = true)
+  abstract MirrorAccessConfigurationDto toWritableDto(MirrorAccessConfiguration configuration);
+
+  MirrorAccessConfiguration merge(MirrorAccessConfiguration current, MirrorAccessConfigurationPatchDto patch) {
+    MirrorAccessConfigurationDto candidate = toWritableDto(current);
+    patch.applyTo(candidate);
+    DtoValidator.validate(candidate);
+
+    if (candidate.getProxyConfiguration().isOverwriteGlobalConfiguration()) {
+      DtoValidator.validate(candidate.getProxyConfiguration());
+    }
+
+    CertificateCredentialDto credential = candidate.getCertificateCredential();
+    if (credential != null && (credential.getCertificate() == null || credential.getCertificate().isBlank())) {
+      throw new BadRequestException("Certificate credentials require a certificate");
+    }
+
+    try {
+      return map(candidate);
+    } catch (IllegalArgumentException ex) {
+      throw new BadRequestException("Invalid Base64 certificate", ex);
+    }
+  }
+
+  String encodeCertificate(byte[] certificate) {
+    return certificate == null ? null : Base64.getEncoder().encodeToString(certificate);
+  }
 
   @SuppressWarnings("java:S1168") // we want to signal that the certificate is not set and null signals this much better as an empty array
   byte[] mapBase64(String base64encoded) {

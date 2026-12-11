@@ -16,6 +16,7 @@
 
 package com.cloudogu.scm.mirror;
 
+import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -29,6 +30,7 @@ import java.util.List;
 @Getter
 @NoArgsConstructor
 @XmlAccessorType(XmlAccessType.FIELD)
+@EqualsAndHashCode
 public class MirrorFilterConfigurationImpl implements MirrorFilterConfiguration {
 
   private List<String> branchesAndTagsPatterns;

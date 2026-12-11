@@ -35,7 +35,9 @@ import sonia.scm.web.security.AdministrationContext;
 import sonia.scm.web.security.PrivilegedAction;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 import static java.util.Arrays.asList;
 import static java.util.Collections.singletonList;
@@ -45,7 +47,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -95,12 +96,242 @@ class MirrorConfigurationStoreTest {
       () -> store.setAccessConfiguration(REPOSITORY, configuration));
   }
 
+  @Test
+  void shouldRequireMirrorPermissionToPatch() {
+    assertThrows(
+      UnauthorizedException.class,
+      () -> store.updateAccessConfiguration(REPOSITORY, current -> current)
+    );
+  }
+
   @Nested
   @SubjectAware(
     value = "trillian",
     permissions = "repository:read,mirror:42"
   )
   class WithPermission {
+
+    @Nested
+    class PatchAccessConfigurationTests {
+
+      MirrorConfiguration currentConfig;
+
+      @BeforeEach
+      void setupConfigMock() {
+        currentConfig = createFullConfiguration();
+        mockExistingConfiguration(currentConfig);
+      }
+
+      @Test
+      void shouldRequireExistingMirrorToPatch() {
+        store.deleteConfiguration(REPOSITORY);
+        assertThrows(
+          NotConfiguredForMirrorException.class,
+          () -> store.updateAccessConfiguration(REPOSITORY, current -> current)
+        );
+        assertThat(store.hasConfiguration(REPOSITORY.getId())).isFalse();
+      }
+
+      @Test
+      void shouldPatchOnlyUrl() {
+        when(sourceUrlSupport.isUrlModifiable(REPOSITORY)).thenReturn(true);
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.setUrl("https://mirror.example.org");
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlySynchronizationPeriod() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.setSynchronizationPeriod(60);
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyManagingUsers() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.setManagingUsers(List.of("Trainer Red"));
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldClearOnlyUsernamePasswordCredential() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.setUsernamePasswordCredential(null);
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyUsername() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getUsernamePasswordCredential().setUsername("new-repository-username");
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyPassword() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getUsernamePasswordCredential().setPassword("new-repository-password");
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldClearOnlyCertificateCredential() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.setCertificateCredential(null);
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyCertificate() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getCertificateCredential().setCertificate(new byte[]{3, 4});
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyCertificatePassword() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getCertificateCredential().setPassword("new-certificate-password");
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldResetOnlyProxyConfiguration() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.setProxyConfiguration(new MirrorProxyConfiguration());
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyProxyHost() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getProxyConfiguration().setOverwriteGlobalConfiguration(true);
+        expected.getProxyConfiguration().setHost("new-proxy.example.org");
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyProxyPort() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getProxyConfiguration().setOverwriteGlobalConfiguration(true);
+        expected.getProxyConfiguration().setPort(3128);
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyProxyUsername() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getProxyConfiguration().setOverwriteGlobalConfiguration(true);
+        expected.getProxyConfiguration().setUsername("new-proxy-user");
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyProxyPassword() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getProxyConfiguration().setOverwriteGlobalConfiguration(true);
+        expected.getProxyConfiguration().setPassword("new-proxy-password");
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      @Test
+      void shouldPatchOnlyProxyOverwriteFlag() {
+        MirrorConfiguration expected = createFullConfiguration();
+        expected.getProxyConfiguration().setOverwriteGlobalConfiguration(true);
+
+        store.updateAccessConfiguration(REPOSITORY, _ -> expected);
+
+        assertPatch(expected);
+      }
+
+      private void assertPatch(MirrorConfiguration expected) {
+        MirrorConfiguration storedConfig = store.getConfiguration(REPOSITORY).orElseThrow();
+
+        // Make sure the stored object itself has not been changed
+        // But rather only its values has been updated
+        assertThat(storedConfig).isSameAs(currentConfig);
+        assertThat(storedConfig)
+          .usingRecursiveComparison()
+          .isEqualTo(expected);
+      }
+
+      private static MirrorConfiguration copyAccessConfiguration(MirrorAccessConfiguration configuration) {
+        var credentials = configuration.getUsernamePasswordCredential();
+        var certificate = configuration.getCertificateCredential();
+        var proxy = configuration.getProxyConfiguration();
+        return new MirrorConfiguration(
+          configuration.getUrl(),
+          configuration.getSynchronizationPeriod(),
+          List.copyOf(configuration.getManagingUsers()),
+          new MirrorAccessConfiguration.UsernamePasswordCredential(credentials.getUsername(), credentials.getPassword()),
+          new MirrorAccessConfiguration.CertificateCredential(certificate.getCertificate().clone(), certificate.getPassword()),
+          new MirrorProxyConfiguration(proxy.isOverwriteGlobalConfiguration(), proxy.getHost(), proxy.getPort(), proxy.getUsername(), proxy.getPassword())
+        );
+      }
+
+      private static MirrorConfiguration createFullConfiguration() {
+        MirrorConfiguration configuration = new MirrorConfiguration(
+          "https://example.org",
+          15,
+          List.of("trillian", "dent"),
+          new MirrorAccessConfiguration.UsernamePasswordCredential("dent", "repository-password"),
+          new MirrorAccessConfiguration.CertificateCredential(new byte[]{1, 2}, "certificate-password"),
+          new MirrorProxyConfiguration(true, "proxy.example.org", 8080, "proxy-user", "proxy-password")
+        );
+        configuration.setBranchesAndTagsPatterns(List.of("develop", "release/*"));
+        configuration.setGpgVerificationType(MirrorGpgVerificationType.SCM_USER_SIGNATURE);
+        configuration.setAllowedGpgKeys(List.of(new RawGpgKey("mirror-key", "test-key")));
+        configuration.setFastForwardOnly(true);
+        configuration.setOverwriteGlobalConfiguration(true);
+        configuration.setIgnoreLfs(true);
+        configuration.setAllBranchesProtected(false);
+        configuration.setHttpsOnly(true);
+        return configuration;
+      }
+    }
 
     @Test
     void shouldReturnEmptyOptionalForUnknownRepository() {
@@ -304,7 +535,7 @@ class MirrorConfigurationStoreTest {
     @Test
     void shouldNotTriggerForDisabledMirrorConfiguration() {
       MirrorConfiguration newMirrorConfiguration = new MirrorConfiguration();
-      newMirrorConfiguration.setSynchronizationPeriod(null);
+      newMirrorConfiguration.setSynchronizationPeriod(0);
 
       store.setAccessConfiguration(REPOSITORY, newMirrorConfiguration);
 
@@ -628,8 +859,8 @@ class MirrorConfigurationStoreTest {
       Repository mirrorRepository = RepositoryTestData.create42Puzzle();
       when(repositoryManager.getAll())
         .thenReturn(asList(normalRepository, mirrorRepository));
-      MirrorConfiguration configuration = mock(MirrorConfiguration.class);
-      when(configuration.getSynchronizationPeriod()).thenReturn(5);
+      MirrorConfiguration configuration = new MirrorConfiguration();
+      configuration.setSynchronizationPeriod(1);
       mockExistingConfiguration(configuration, mirrorRepository);
 
       store.init(null);
@@ -643,8 +874,8 @@ class MirrorConfigurationStoreTest {
       Repository mirrorRepository = RepositoryTestData.create42Puzzle();
       when(repositoryManager.getAll())
         .thenReturn(singletonList(mirrorRepository));
-      MirrorConfiguration configuration = mock(MirrorConfiguration.class);
-      when(configuration.getSynchronizationPeriod()).thenReturn(null);
+      MirrorConfiguration configuration = new MirrorConfiguration();
+      configuration.setSynchronizationPeriod(0);
       mockExistingConfiguration(configuration, mirrorRepository);
 
       store.init(null);

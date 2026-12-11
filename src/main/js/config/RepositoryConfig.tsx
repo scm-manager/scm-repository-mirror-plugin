@@ -69,9 +69,6 @@ const RepositoryMirrorAccessConfigForm: FC<Pick<Props, "link">> = ({ link }) => 
           : "TOKEN"
         : "NONE";
       form.mutualTlsAuthentication = initialConfiguration.certificateCredential ? "CERTIFICATE" : "NONE";
-      if (!initialConfiguration.synchronizationPeriod) {
-        form.synchronizationPeriod = "0";
-      }
       reset(form);
     }
   }, [initialConfiguration]);
