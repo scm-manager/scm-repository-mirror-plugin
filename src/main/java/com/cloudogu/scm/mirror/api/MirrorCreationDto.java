@@ -17,6 +17,7 @@
 package com.cloudogu.scm.mirror.api;
 
 import com.cloudogu.scm.mirror.MirrorGpgVerificationType;
+import com.cloudogu.scm.mirror.MirrorSourceUrl;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -26,6 +27,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import java.util.List;
 
 @Getter
@@ -43,6 +45,7 @@ public class MirrorCreationDto {
   private String description;
 
   @NotBlank
+  @Pattern(regexp = MirrorSourceUrl.HTTP_OR_HTTPS, message = MirrorSourceUrl.UNSUPPORTED_MESSAGE)
   private String url;
 
   @Min(0)

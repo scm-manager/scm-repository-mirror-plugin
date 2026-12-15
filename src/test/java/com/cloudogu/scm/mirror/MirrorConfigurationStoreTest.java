@@ -634,6 +634,18 @@ class MirrorConfigurationStoreTest {
     }
 
     @Test
+    void shouldRejectUnsupportedSourceWhenInitializingAccessConfiguration() {
+      MirrorAccessConfigurationImpl newConfiguration = new MirrorAccessConfigurationImpl();
+      newConfiguration.setUrl("file:///example/repository");
+      newConfiguration.setSynchronizationPeriod(10);
+
+      assertThrows(ScmConstraintViolationException.class, () -> store.setAccessConfiguration(REPOSITORY, newConfiguration));
+
+      assertThat(store.getConfiguration(REPOSITORY)).isEmpty();
+      verify(scheduler, never()).schedule(any(), any());
+    }
+
+    @Test
     void shouldNotChangeUrl() {
       MirrorConfiguration existingConfiguration = new MirrorConfiguration();
       existingConfiguration.setUrl("http://hog.net/");

@@ -160,10 +160,11 @@ public class MirrorConfigurationStore implements Initable {
   }
 
   private MirrorConfiguration applyAccessConfiguration(Repository repository, MirrorConfiguration existingConfiguration, MirrorAccessConfiguration newMirrorAccessConfiguration) {
-    if (getGlobalConfiguration().isHttpsOnly() && !newMirrorAccessConfiguration.getUrl().startsWith("https")) {
+    String sourceUrl = newMirrorAccessConfiguration.getUrl();
+    if (getGlobalConfiguration().isHttpsOnly() && !Strings.nullToEmpty(sourceUrl).startsWith("https://")) {
       throw new InsecureConnectionNotAllowedException(repository);
     }
-    updateUrl(repository, existingConfiguration, newMirrorAccessConfiguration);
+    updateUrl(repository, existingConfiguration, sourceUrl);
     updateUsernamePasswordCredentials(existingConfiguration, newMirrorAccessConfiguration);
     updateCertificateCredentials(existingConfiguration, newMirrorAccessConfiguration);
     existingConfiguration.setManagingUsers(newMirrorAccessConfiguration.getManagingUsers());
@@ -176,14 +177,17 @@ public class MirrorConfigurationStore implements Initable {
     return existingConfiguration;
   }
 
-  private void updateUrl(Repository repository, MirrorConfiguration existingConfiguration, MirrorAccessConfiguration newMirrorAccessConfiguration) {
+  private void updateUrl(Repository repository, MirrorConfiguration existingConfiguration, String sourceUrl) {
     if (Strings.isNullOrEmpty(existingConfiguration.getUrl())
-      || (!existingConfiguration.getUrl().equals(newMirrorAccessConfiguration.getUrl()) && sourceUrlSupport.isUrlModifiable(repository))) {
-      existingConfiguration.setUrl(newMirrorAccessConfiguration.getUrl());
+      || (!existingConfiguration.getUrl().equals(sourceUrl) && sourceUrlSupport.isUrlModifiable(repository))) {
+      doThrow()
+        .violation(MirrorSourceUrl.UNSUPPORTED_MESSAGE, "url")
+        .when(!Strings.isNullOrEmpty(sourceUrl) && !MirrorSourceUrl.isSupported(sourceUrl));
+      existingConfiguration.setUrl(sourceUrl);
     } else {
       doThrow()
         .violation("changing source url is not supported by repository type", "url")
-        .when(!existingConfiguration.getUrl().equals(newMirrorAccessConfiguration.getUrl()));
+        .when(!existingConfiguration.getUrl().equals(sourceUrl));
     }
   }
 
