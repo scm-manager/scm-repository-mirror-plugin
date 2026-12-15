@@ -5,7 +5,8 @@ title: Mirror erstellen
 Im SCM-Manager gibt es neben dem Erstellen eines neuen Repositories 
 und dem Importieren eines bestehenden Repositories noch einen dritten Modus: **Repository Spiegeln**.
 
-Über das Formular können eine URL, mögliche Zugangsdaten und ein Synchronisierungsintervall definiert werden.
+Über das Formular können eine Quell-URL, optionale Zugangsdaten und ein Synchronisierungsintervall angegeben werden.
+Die Quell-URL muss HTTP oder HTTPS verwenden. Wenn die Administration nur HTTPS für Spiegel erlaubt, muss die Quelle HTTPS verwenden.
 Zusätzlich werden die SCM-Manager üblichen Informationen zum neuen Repository abgefragt.
 
 Optional gibt es verschiedene Filter (diese Filter haben keinen Einfluss auf das Spiegeln von SVN Repositories):

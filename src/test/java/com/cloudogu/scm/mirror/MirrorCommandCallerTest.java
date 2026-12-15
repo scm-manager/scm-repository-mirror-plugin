@@ -43,6 +43,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -84,6 +85,16 @@ class MirrorCommandCallerTest {
       assertThat(filter).isSameAs(expectedFilter);
       return true;
     }));
+  }
+
+  @Test
+  void shouldRejectUnsupportedStoredSourceBeforeOpeningRepositoryService() {
+    MirrorConfiguration configuration = createMirrorConfig();
+    configuration.setUrl("file:///example/repository");
+
+    Assert.assertThrows(IllegalArgumentException.class, () -> invokeCaller(configuration, null));
+
+    verifyNoInteractions(repositoryServiceFactory);
   }
 
   @Test

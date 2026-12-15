@@ -4,7 +4,8 @@ title: Create Mirror
 
 In addition to creating a new repository and importing an existing repository, SCM Manager offers a third mode: **Mirror Repository**.
 
-The form can be used to define a URL, optional credentials and a synchronization interval.
+The form can be used to define a source URL, optional credentials and a synchronization interval.
+Source URLs must use HTTP or HTTPS. If the administrator enables HTTPS-only mirroring, the source must use HTTPS.
 Below this, there are SCM Manager's usual information for the new repository.
 
 Optionally, there are different filters available (these filters have no effect on SVN repositories):

@@ -138,10 +138,11 @@ public class MirrorConfigurationStore implements Initable {
   }
 
   private MirrorConfiguration applyAccessConfiguration(Repository repository, MirrorConfiguration existingConfiguration, MirrorAccessConfiguration newMirrorAccessConfiguration) {
-    if (getGlobalConfiguration().isHttpsOnly() && !newMirrorAccessConfiguration.getUrl().startsWith("https")) {
+    String sourceUrl = newMirrorAccessConfiguration.getUrl();
+    if (getGlobalConfiguration().isHttpsOnly() && !Strings.nullToEmpty(sourceUrl).startsWith("https://")) {
       throw new InsecureConnectionNotAllowedException(repository);
     }
-    updateUrl(existingConfiguration, newMirrorAccessConfiguration);
+    updateUrl(existingConfiguration, sourceUrl);
     updateUsernamePasswordCredentials(existingConfiguration, newMirrorAccessConfiguration);
     updateCertificateCredentials(existingConfiguration, newMirrorAccessConfiguration);
     existingConfiguration.setManagingUsers(newMirrorAccessConfiguration.getManagingUsers());
@@ -154,13 +155,16 @@ public class MirrorConfigurationStore implements Initable {
     return existingConfiguration;
   }
 
-  private void updateUrl(MirrorConfiguration existingConfiguration, MirrorAccessConfiguration newMirrorAccessConfiguration) {
+  private void updateUrl(MirrorConfiguration existingConfiguration, String sourceUrl) {
     if (Strings.isNullOrEmpty(existingConfiguration.getUrl())) {
-      existingConfiguration.setUrl(newMirrorAccessConfiguration.getUrl());
+      doThrow()
+        .violation(MirrorSourceUrl.UNSUPPORTED_MESSAGE, "url")
+        .when(!Strings.isNullOrEmpty(sourceUrl) && !MirrorSourceUrl.isSupported(sourceUrl));
+      existingConfiguration.setUrl(sourceUrl);
     } else {
       doThrow()
         .violation("url must not be changed", "url")
-        .when(!existingConfiguration.getUrl().equals(newMirrorAccessConfiguration.getUrl()));
+        .when(!existingConfiguration.getUrl().equals(sourceUrl));
     }
   }
 

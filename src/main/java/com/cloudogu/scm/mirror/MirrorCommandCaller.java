@@ -63,18 +63,22 @@ class MirrorCommandCaller {
     ConfigurableFilter filter;
     T result;
 
-    if (configuration.isHttpsOnly() && !configuration.getUrl().startsWith("https")) {
+    String sourceUrl = configuration.getUrl();
+    if (!MirrorSourceUrl.isSupported(sourceUrl)) {
+      throw new IllegalArgumentException(MirrorSourceUrl.UNSUPPORTED_MESSAGE);
+    }
+    if (configuration.isHttpsOnly() && !sourceUrl.startsWith("https://")) {
       throw new InsecureConnectionNotAllowedException(repository);
     }
 
     try (RepositoryService repositoryService = repositoryServiceFactory.create(repository)) {
-      LOG.debug("using url {}", configuration.getUrl());
+      LOG.debug("using url {}", sourceUrl);
 
       List<PublicKey> keys = convertKeys(configuration);
 
       MirrorCommandBuilder mirrorCommand =
         repositoryService.getMirrorCommand()
-          .setSourceUrl(configuration.getUrl())
+          .setSourceUrl(sourceUrl)
           .setIgnoreLfs(configuration.isIgnoreLfs())
           .setProxyConfiguration(configuration.getProxyConfiguration());
       mirrorCommand.setPublicKeys(keys);

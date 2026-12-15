@@ -37,6 +37,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mapstruct.factory.Mappers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -118,10 +120,11 @@ class MirrorRootResourceTest {
       });
     }
 
-    @Test
-    void shouldExecuteBasicRequest() throws URISyntaxException {
+    @ParameterizedTest
+    @ValueSource(strings = {"http://hog/git", "https://hog/git"})
+    void shouldCreateMirrorFromSupportedSource(String sourceUrl) throws URISyntaxException {
       JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories")
-        .json("{'namespace':'hitchhiker', 'name':'HeartOfGold', 'type':'git', 'url':'http://hog/git', 'synchronizationPeriod':42, 'gpgVerificationType':'NONE','proxyConfiguration':{}}");
+        .json("{'namespace':'hitchhiker', 'name':'HeartOfGold', 'type':'git', 'url':'" + sourceUrl + "', 'synchronizationPeriod':42, 'gpgVerificationType':'NONE','proxyConfiguration':{}}");
       MockHttpResponse response = new MockHttpResponse();
 
       dispatcher.invoke(request, response);
@@ -131,7 +134,7 @@ class MirrorRootResourceTest {
         .containsEntry("Location", singletonList(URI.create("/repository/hitchhiker/HeartOfGold")));
       verify(mirrorService).createMirror(
         argThat(mirrorRequest -> {
-          assertThat(mirrorRequest.getUrl()).isEqualTo("http://hog/git");
+          assertThat(mirrorRequest.getUrl()).isEqualTo(sourceUrl);
           assertThat(mirrorRequest.getSynchronizationPeriod()).isEqualTo(42);
           return true;
         }),
@@ -182,6 +185,19 @@ class MirrorRootResourceTest {
         any()
       );
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"file:///example/repository", "/example/repository", "ssh://example.org/repository", "svn://example.org/repository"})
+  void shouldRejectUnsupportedSourceBeforeCreatingMirror(String sourceUrl) throws URISyntaxException {
+    JsonMockHttpRequest request = JsonMockHttpRequest.post("/v2/mirror/repositories")
+      .json("{'namespace':'hitchhiker', 'name':'HeartOfGold', 'type':'git', 'url':'" + sourceUrl + "', 'proxyConfiguration':{}}");
+    MockHttpResponse response = new MockHttpResponse();
+
+    dispatcher.invoke(request, response);
+
+    assertThat(response.getStatus()).isEqualTo(400);
+    verify(mirrorService, never()).createMirror(any(), any());
   }
 
   @Test
